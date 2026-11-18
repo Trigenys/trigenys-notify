@@ -38,7 +38,7 @@ export interface StaffEventFacts {
   paymentMethod?:string;
   deliveryAddress?:string;
   items?:OrderItemFact[];
-  /** report.weekly_digest only: period label and pre-written sections. */
+  /** Digest types only (report.weekly_digest, report.midweek_digest): period label and pre-written sections. */
   digestPeriod?:string;
   digestSections?:DigestSectionFact[];
 }
@@ -65,7 +65,18 @@ const ORDER_CONTACT_TYPES=new Set(['order.created']);
 const ORDER_OUTCOME_TYPES=new Set(['order.delivered','order.cancelled','order.unreachable','order.stale']);
 const MAX_ITEMS=10;
 export const WEEKLY_DIGEST_TYPE='report.weekly_digest';
-/** Bounds of a weekly digest; the whole event also stays under the 4096-byte input cap. */
+export const MIDWEEK_DIGEST_TYPE='report.midweek_digest';
+/**
+ * Digest types share one fact contract and one rendering path; only the title prefix differs.
+ * The dated title is `*<prefix> <digestPeriod>*`.
+ */
+export const DIGEST_TITLE_PREFIXES:Readonly<Record<string,string>>={
+  [WEEKLY_DIGEST_TYPE]:'Bilan de la semaine',
+  [MIDWEEK_DIGEST_TYPE]:'Bilan mi-semaine'
+};
+export const isDigestType=(type:string|undefined):boolean=>
+  type!==undefined&&Object.hasOwn(DIGEST_TITLE_PREFIXES,type);
+/** Bounds of a digest; the whole event also stays under the 4096-byte input cap. */
 export const DIGEST_LIMITS={sections:12,linesPerSection:15,title:80,line:120,period:40} as const;
 /**
  * Digest lines carry grouped amounts ("650 000 000 F"), which the generic phone pattern would
@@ -166,7 +177,7 @@ export function parseStaffFacts(value:unknown,type?:string):StaffEventFacts|unde
   if(typeof facts.priceMinXaf==='number'&&typeof facts.priceMaxXaf==='number'&&
      facts.priceMinXaf>facts.priceMaxXaf)throw Error('INVALID_FACTS');
   if(type&&ORDER_CONTACT_TYPES.has(type))orderFacts(source,facts);
-  if(type===WEEKLY_DIGEST_TYPE)digestFacts(source,facts);
+  if(isDigestType(type))digestFacts(source,facts);
   return Object.keys(facts).length?facts as StaffEventFacts:undefined;
 }
 
@@ -177,7 +188,7 @@ export function businessFactLines(type:string,facts:StaffEventFacts|undefined):s
   if(!facts)return [];
   const lines:string[]=[];
   const inventory=type.startsWith('inventory.')||type==='catalog.product_missing_image';
-  if(type===WEEKLY_DIGEST_TYPE){
+  if(isDigestType(type)){
     // WhatsApp bold section titles, one blank line between sections; never an actor line.
     return (facts.digestSections??[]).flatMap((section,i)=>
       [...(i?['']:[]),`*${section.title}*`,...section.lines]);

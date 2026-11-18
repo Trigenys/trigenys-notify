@@ -1,7 +1,7 @@
 /**
  * Per-event-type narrowing of a project's WhatsApp groups (declarative, no code per type).
  *
- * WAHA_EVENT_GROUPS_JSON = {"report.weekly_digest":["120363...@g.us"]}
+ * WAHA_EVENT_GROUPS_JSON = {"report.weekly_digest":["120363...@g.us"],"report.midweek_digest":["120363...@g.us"]}
  * - a listed type only reaches the listed groups that are ALREADY routed to the project:
  *   the setting can narrow a delivery, never add a destination;
  * - an unlisted type keeps every routed group (existing behaviour unchanged);
