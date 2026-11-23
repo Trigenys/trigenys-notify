@@ -41,7 +41,7 @@
     "WAHA_SESSION": "trigenys-test",
     "WAHA_ROUTING_REQUIRED": "true",
     "WAHA_FALLBACK_PROJECTS": "xeption",
-    "WHATSAPP_PROJECTS_JSON": "{\"trigenys-studio\":{\"enabled\":true,\"groups\":[\"120363414787082587@g.us\"],\"allowedLinkOrigins\":[\"https://trigenys-studio-api.lawrynnjennifer.workers.dev\"]}}",
+    "WHATSAPP_PROJECTS_JSON": "{\"trigenys-studio\":{\"enabled\":true,\"groups\":[\"120363414787082587@g.us\"],\"allowedLinkOrigins\":[\"https://trigenys-studio-api.lawrynnjennifer.workers.dev\"]},\"seo-monitor\":{\"enabled\":true,\"groups\":[\"120363408459165821@g.us\"],\"allowedLinkOrigins\":[\"https://github.com\"]},\"seo-insight\":{\"enabled\":true,\"groups\":[\"120363414787082587@g.us\"],\"allowedLinkOrigins\":[\"https://insight.trigenys.com\"]}}",
     "WAHA_EVENT_GROUPS_JSON": "{\"report.weekly_digest\":[\"120363432964279423@g.us\"],\"report.midweek_digest\":[\"120363432964279423@g.us\"]}",
     "EMAIL_PROJECTS_JSON": "{\"commerce-factory\":{\"enabled\":true,\"from\":\"Commerce Factory <commercefactory@trigenys.com>\"},\"trigenys-auth\":{\"enabled\":true,\"from\":\"Trigenys <auth@trigenys.com>\"},\"trigenys-sign\":{\"enabled\":true,\"from\":\"Trigenys Sign <sign@trigenys.com>\"},\"trigenys-studio\":{\"enabled\":true,\"from\":\"Trigenys Studio <studio@trigenys.com>\"}}",
     "WHATSAPP_DIRECT_DISPATCH_ENABLED": "true",
