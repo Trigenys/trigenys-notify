@@ -107,6 +107,7 @@ Le cron de 5 minutes du Worker synchronise les groupes, puis `src/core/waha-watc
 - Un type absent du réglage garde tous les groupes routés (comportement inchangé).
 - Réglage mal formé, ou aucun groupe restant : refus `503` (`EVENT_ROUTING_INVALID` / `GROUP_ROUTE_UNASSIGNED`), jamais une diffusion large. L'émetteur réessaie.
 - Valeur actuelle : le bilan hebdomadaire Xeption (`report.weekly_digest`) part seulement dans le groupe de test. Pour l'ouvrir au groupe Administration, ajouter son identifiant à la liste (ou retirer la clé) puis redéployer le Worker.
+- Le bilan de mi-semaine (`report.midweek_digest`) suit le même contrat de faits que le bilan hebdomadaire (titre « Bilan mi-semaine »). Sans clé dans `WAHA_EVENT_GROUPS_JSON`, il partirait dans tous les groupes routés du projet : ajouter `"report.midweek_digest":["<groupe de test>@g.us"]` avant le premier envoi.
 
 ## Identifiant du message fourni par WAHA (migration 0006)
 

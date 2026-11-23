@@ -2,7 +2,7 @@
  * Provider-independent event envelope for Trigenys products.
  * Sources retain their own durable outboxes; this module NEVER sends.
  */
-import {parseStaffFacts,businessFactLines,WEEKLY_DIGEST_TYPE,type StaffEventFacts} from './message-facts.js';
+import {parseStaffFacts,businessFactLines,DIGEST_TITLE_PREFIXES,isDigestType,MIDWEEK_DIGEST_TYPE,type StaffEventFacts} from './message-facts.js';
 export type {StaffEventFacts} from './message-facts.js';
 export const NOTIFY_EVENT_VERSION = 1 as const;
 export const XEPTION_EVENT_ALIASES = {
@@ -140,6 +140,7 @@ const SAFE_TEMPLATES:Record<string,{title:string;detail:string}> = {
   "barter.voucher_expiring":{title:"⏳ Bon troc bientôt expiré",detail:"Un bon d'achat troc expire bientôt."},
   "cash_report.closed":{title:"🧾 Clôture de caisse",detail:"Une boutique a clôturé sa caisse."},
   "report.weekly_digest":{title:"*Bilan de la semaine*",detail:"Le bilan hebdomadaire des caisses est disponible."},
+  [MIDWEEK_DIGEST_TYPE]:{title:"*Bilan mi-semaine*",detail:"Le bilan de mi-semaine des caisses est disponible."},
   "finance.debt_overdue":{title:"📋 Dettes en attente",detail:"Des dettes clients de plus de 7 jours sont à relancer."},
   "order.delivered":{title:"✅ Commande livrée",detail:"Une commande vient d'être livrée."},
   "order.cancelled":{title:"❌ Commande annulée",detail:"Une commande vient d'être annulée."},
@@ -163,9 +164,9 @@ export function staffMessage(event:NotifyEventV1):SafeStaffMessage {
     {title:"🔔 Nouvelle alerte",detail:"Une intervention du personnel est nécessaire."};
   const lines=businessFactLines(valid.type,valid.facts);
   const actionLabel=Object.hasOwn(ACTION_LABELS,valid.type)?ACTION_LABELS[valid.type]:'Ouvrir le produit';
-  // The weekly digest keeps the validated no-emoji format and dates its title.
-  const title=valid.type===WEEKLY_DIGEST_TYPE&&valid.facts?.digestPeriod
-    ?`*Bilan de la semaine ${valid.facts.digestPeriod}*`:template.title;
+  // Digests keep the validated no-emoji format and date their title.
+  const title=isDigestType(valid.type)&&valid.facts?.digestPeriod
+    ?`*${DIGEST_TITLE_PREFIXES[valid.type]} ${valid.facts.digestPeriod}*`:template.title;
   return {
     project:valid.project,eventId:valid.id,title,
     body:lines.length?lines.join('\n'):template.detail+"\nConsultez l'espace professionnel pour les détails.",
