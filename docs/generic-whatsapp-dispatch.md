@@ -64,3 +64,14 @@ Rollback: set `enabled:false` (or remove the group) in `WHATSAPP_PROJECTS_JSON`.
 ## Verification
 
 `test/core/whatsapp-dispatch.test.ts` runs against the real D1 migrations (SQLite): declared-group-only delivery, rendering, idempotent and partial retries, frozen recipients, per-project/per-channel auth, reserved names, opt-in, invalid allowlists, envelope/freshness/link-origin validation, body limits and absence of leaks. `backend/scripts/routing-smoke.mjs` exercises the bundled Worker in workerd with D1: generic route to the declared group only, idempotent retry, Xeption and email routes unchanged. No real message is sent by the tests.
+
+## SEO Monitor activation
+
+Two projects let `Trigenys/trigenys-seo-monitor` post its weekly SEO/GEO digest:
+
+| Project | Group | Link origin | Content |
+|---|---|---|---|
+| `seo-monitor` | « TRIGENYS GROUP » (`120363408459165821@g.us`) | `https://github.com` (weekly issue) | All monitored apps |
+| `seo-insight` | « Trigenys Comm » (`120363414787082587@g.us`) | `https://insight.trigenys.com` | Trigenys Insight only |
+
+Keys: `WHATSAPP_SEO_MONITOR_INGEST_KEY` and `WHATSAPP_SEO_INSIGHT_INGEST_KEY` (Notify), with the same values as the `NOTIFY_WHATSAPP_SEO_MONITOR_KEY` / `NOTIFY_WHATSAPP_SEO_INSIGHT_KEY` secrets of the SEO Monitor repository. Rollback: `enabled:false` for either entry.
