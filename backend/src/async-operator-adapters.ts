@@ -42,7 +42,7 @@ export function createOperatorTokenVerifier(config:OidcConfig,http:typeof fetch=
     try{
       if(typeof token!=='string'||token.length>8192)throw invalid();
       const h=decodeProtectedHeader(token);
-      if(h.typ!=='at+jwt'||typeof h.kid!=='string'||h.kid.length>128||!['EdDSA','RS256'].includes(h.alg))throw invalid();
+      if(h.typ!=='at+jwt'||typeof h.kid!=='string'||h.kid.length>128||typeof h.alg!=='string'||!['EdDSA','RS256'].includes(h.alg))throw invalid();
       const {keys,algorithms}=await load();
       const {payload:p}=await jwtVerify(token,keys,{issuer:config.issuer,audience:config.audience,typ:'at+jwt',
         algorithms,requiredClaims:['sub','exp','iat','client_id'],maxTokenAge:maxAge,clockTolerance:5});

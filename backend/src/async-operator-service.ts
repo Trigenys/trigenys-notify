@@ -54,7 +54,7 @@ export function createStagingOperatorService(config:StagingOperatorConfig,http:t
   if(!p||p.enabled!==true||p.app!=='trigenys-notify'||!Array.isArray(p.grants)||p.grants.length>100||
     p.grants.some(g=>!g||typeof g.subject!=='string'||typeof g.organizationId!=='string'||
       !/^[a-z][a-z0-9-]{1,48}$/.test(g.project)||g.channel!=='telegram'||
-      !Array.isArray(g.actions)||!g.actions.length||g.actions.some(a=>a!=='inspect'&&a!=='rearm')))
+      !Array.isArray(g.actions)||!g.actions.length||g.actions.some((a:unknown)=>a!=='inspect'&&a!=='rearm')))
     throw Error('OPERATOR_CONFIG_INVALID');
   // Copy trusted grants before handling any operation; no request-controlled grant mutation.
   const policy:OperatorPolicy=JSON.parse(JSON.stringify(p)) as OperatorPolicy;
