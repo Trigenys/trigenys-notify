@@ -113,7 +113,9 @@ export class TelegramAdapter implements ChannelAdapter {
       method:"POST",headers:{"content-type":"application/json"},
       body:JSON.stringify({chat_id:this.config.chatId,text,disable_web_page_preview:true,
         ...(buttons?{reply_markup:{inline_keyboard:buttons}}:{})}),
-      signal:AbortSignal.timeout(10000),redirect:"error"
+      // Older workerd versions reject redirect:"error" before network I/O.
+      // Manual mode never forwards the bot token or payload to a redirect target.
+      signal:AbortSignal.timeout(10000),redirect:"manual"
     });
   }
   async send(message:SafeStaffMessage):Promise<DeliveryResult> {
@@ -124,6 +126,7 @@ export class TelegramAdapter implements ChannelAdapter {
   async sendInteractive(text:string,buttons:TelegramCallbackButton[][]):Promise<TelegramInteractiveResult> {
     try {
       const response=await this.requestMessage(text,buttons);
+      if(response.status>=300&&response.status<400)return {accepted:false,safeToRetry:false};
       const body=await response.json() as {ok?:boolean;error_code?:number;result?:{message_id?:number}};
       const id=body?.result?.message_id;
       if(response.ok&&body?.ok===true&&typeof id==="number"&&Number.isSafeInteger(id)&&id>0)
