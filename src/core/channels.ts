@@ -99,7 +99,7 @@ export class WahaAdapter implements ChannelAdapter {
 }
 export interface TelegramConfig {token:string;chatId:string;}
 export interface TelegramCallbackButton {text:string;callback_data:string;}
-export type TelegramInteractiveResult = {accepted:true;messageId:string}|{accepted:false;safeToRetry:boolean};
+export type TelegramInteractiveResult = {accepted:true;messageId:string}|{accepted:false;safeToRetry:boolean;retryAfterSeconds?:number};
 export class TelegramAdapter implements ChannelAdapter {
   readonly id="telegram" as const;
   constructor(private readonly config:TelegramConfig,private readonly http:typeof fetch=fetch) {
@@ -127,11 +127,14 @@ export class TelegramAdapter implements ChannelAdapter {
     try {
       const response=await this.requestMessage(text,buttons);
       if(response.status>=300&&response.status<400)return {accepted:false,safeToRetry:false};
-      const body=await response.json() as {ok?:boolean;error_code?:number;result?:{message_id?:number}};
+      const body=await response.json() as {ok?:boolean;error_code?:number;parameters?:{retry_after?:unknown};result?:{message_id?:number}};
       const id=body?.result?.message_id;
       if(response.ok&&body?.ok===true&&typeof id==="number"&&Number.isSafeInteger(id)&&id>0)
         return {accepted:true,messageId:String(id)};
-      return {accepted:false,safeToRetry:response.status===429&&body?.ok===false&&body?.error_code===429};
+      const safeToRetry=response.status===429&&body?.ok===false&&body?.error_code===429;
+      const seconds=body?.parameters?.retry_after;
+      const retryAfterSeconds=typeof seconds==='number'&&Number.isSafeInteger(seconds)&&seconds>0?Math.min(seconds,86400):undefined;
+      return {accepted:false,safeToRetry,...(safeToRetry&&retryAfterSeconds!==undefined?{retryAfterSeconds}:{})};
     } catch {return {accepted:false,safeToRetry:false};}
   }
 }
