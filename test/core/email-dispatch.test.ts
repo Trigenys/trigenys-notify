@@ -7,8 +7,8 @@ import {routingDb} from '../support/notify-db.js';
 
 const key='fixture-key-'.repeat(6),now=Date.now();
 function event(){return {version:1,project:'commerce-factory',id:'a'.repeat(64),occurredAt:new Date(now).toISOString(),expiresAt:new Date(now+300000).toISOString(),recipient:'merchant@example.com',message:{subject:'Votre lien de connexion',html:'<a href="https://auth.example/verify?token=fixture-only">Me connecter</a>',text:'https://auth.example/verify?token=fixture-only'}};}
-function fixture(){
-  const database=routingDb('0004'),sent:SmtpMessage[]=[];
+function fixture(through='0004'){
+  const database=routingDb(through),sent:SmtpMessage[]=[];
   const env:EmailEnv={EMAIL_DISPATCH_ENABLED:'true',EMAIL_COMMERCE_FACTORY_INGEST_KEY:key,
     EMAIL_PROJECTS_JSON:JSON.stringify({'commerce-factory':{enabled:true,from:'Commerce Factory <commercefactory@trigenys.com>'}}),
     SMTP_USER:'primary@example.com',SMTP_PASSWORD:' meaningful spaces ',NOTIFY_DB:database.db};
@@ -149,5 +149,16 @@ test('bounded cleanup removes only expired email receipts and leaves group route
     f.sqlite.exec('UPDATE notify_email_deliveries SET expires_at_ms=0');await cleanupEmailReceipts(f.db);
     assert.equal(f.sqlite.prepare('SELECT count(*) n FROM notify_email_deliveries').get()!.n,0);
     assert.ok(f.sqlite.prepare("SELECT name FROM sqlite_master WHERE name='notify_whatsapp_routes'").get());
+  }finally{f.close();}
+});
+
+test('SMTP shared budget refuses before claim and preserves accepted replay',async()=>{
+  const f=fixture('0015');try{
+    const limits={NOTIFY_TRANSPORT_BUDGET_ENABLED:'true',NOTIFY_TRANSPORT_BUDGET_JSON:JSON.stringify({smtp:{perMinute:1,perHour:2,maxInFlight:1}})};
+    assert.equal((await f.post(event(),limits)).status,202);
+    assert.equal((await f.post(event(),limits)).status,202);
+    assert.equal((await f.post({...event(),id:'b'.repeat(64)},limits)).status,429);
+    assert.equal(f.sent.length,1);
+    assert.equal(f.sqlite.prepare('SELECT count(*) AS n FROM notify_email_deliveries').get()?.n,1);
   }finally{f.close();}
 });
