@@ -10,7 +10,7 @@ export interface AsyncTelegramEnv extends TelegramDispatchEnv {
   NOTIFY_ASYNC_KEYRING_JSON?:string;
   NOTIFY_ASYNC_TRANSACTIONAL?:QueueProducer;
 }
-const reply=(status:number,body:object)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
+const reply=(status:number,body:object,headers:Record<string,string>={})=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'no-store',...headers}});
 const encode=new TextEncoder();
 function decodeKey(value:unknown){
   if(typeof value!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(value))throw Error('KEYRING_INVALID');
@@ -77,7 +77,11 @@ export async function dispatchAsyncTelegram(request:Request,env:AsyncTelegramEnv
       try{await publishDue(db,'transactional',env.NOTIFY_ASYNC_TRANSACTIONAL,now,1);}catch{/* scheduler reconciles */}
     }
     return reply(202,{accepted:true,acceptance:'durable_intake',project,channel:'telegram',eventId:event.id,state:result.state});
-  }catch(e){return e instanceof Error&&e.message==='EVENT_ID_REUSED'?reply(409,{error:'EVENT_ID_REUSED'}):reply(503,{error:'OUTBOX_UNAVAILABLE'});}
+  }catch(e){
+    if(e instanceof Error&&e.message==='EVENT_ID_REUSED')return reply(409,{error:'EVENT_ID_REUSED'});
+    if(e instanceof Error&&e.message==='ASYNC_CAPACITY_EXCEEDED')return reply(429,{error:'ASYNC_CAPACITY_EXCEEDED'},{'retry-after':'60'});
+    return reply(503,{error:'OUTBOX_UNAVAILABLE'});
+  }
 }
 /** Reuse v1 receipts/quotas and transport so v1 and v2 cannot independently send the same event.
  * A changed producer credential or bot identity stops queued delivery instead of bypassing receipts. */
