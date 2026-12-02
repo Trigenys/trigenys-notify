@@ -6,6 +6,8 @@ export type AsyncState='pending'|'sending'|'accepted'|'uncertain'|'dead'|'expire
 export interface JobRef {project:string;channel:AsyncChannel;eventId:string;priority:AsyncPriority;}
 export interface NewJob extends JobRef {payloadHash:string;sealedPayload:string;createdAt:number;expiresAt:number;}
 export interface DeliveryClaim extends JobRef {token:string;sealedPayload:string;attempts:number;expiresAt:number;}
+export interface IntakeLimits {perProject:number;perPriority:number;}
+export const DEFAULT_INTAKE_LIMITS:Readonly<IntakeLimits>={perProject:100,perPriority:1000};
 export interface QueueProducer {send(body:JobRef):Promise<void>;}
 const channels=new Set(['email','telegram','whatsapp-direct','whatsapp']);
 const priorities=new Set(['critical','transactional','bulk']);
@@ -42,21 +44,24 @@ export async function fingerprintJob(r:JobRef,expiresAt:number,canonicalPayload:
   return Array.from(sig,b=>b.toString(16).padStart(2,'0')).join('');
 }
 /** Atomic intake and outbox record. A successful commit is the future v2 acceptance boundary. */
-export async function persistJob(db:NotifyDatabase,j:NewJob,now=Date.now()){
+export async function persistJob(db:NotifyDatabase,j:NewJob,now=Date.now(),limits:Readonly<IntakeLimits>=DEFAULT_INTAKE_LIMITS){
+  if(!Number.isSafeInteger(limits.perProject)||!Number.isSafeInteger(limits.perPriority)||limits.perProject<1||limits.perPriority<limits.perProject||limits.perPriority>100000)throw Error('INVALID_INTAKE_LIMITS');
   assertRef(j);
   if(!/^[a-f0-9]{64}$/.test(j.payloadHash)||!/^v1\.[A-Za-z0-9_-]{1,32}\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/.test(j.sealedPayload)||
     j.sealedPayload.length>90000||!Number.isSafeInteger(j.createdAt)||!Number.isSafeInteger(j.expiresAt)||
     j.createdAt>now+60000||j.expiresAt<=now||j.expiresAt<=j.createdAt||j.expiresAt-j.createdAt>86400000)throw Error('INVALID_JOB');
   const row=await db.prepare(`INSERT INTO notify_async_jobs
     (project,channel,event_id,priority,payload_hash,sealed_payload,state,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms)
-    VALUES(?1,?2,?3,?4,?5,?6,'pending',?7,?8,?9,?9,?9)
+    SELECT ?1,?2,?3,?4,?5,?6,'pending',?7,?8,?9,?9,?9
+    WHERE (SELECT count(*) FROM notify_async_jobs WHERE project=?1 AND state IN ('pending','sending'))<?10
+      AND (SELECT count(*) FROM notify_async_jobs WHERE priority=?4 AND state IN ('pending','sending'))<?11
     ON CONFLICT(project,channel,event_id) DO NOTHING RETURNING state`)
-    .bind(j.project,j.channel,j.eventId,j.priority,j.payloadHash,j.sealedPayload,j.createdAt,j.expiresAt,now).first<{state:AsyncState}>();
+    .bind(j.project,j.channel,j.eventId,j.priority,j.payloadHash,j.sealedPayload,j.createdAt,j.expiresAt,now,limits.perProject,limits.perPriority).first<{state:AsyncState}>();
   if(row)return {created:true,state:row.state};
   const saved=await db.prepare(`SELECT state,payload_hash,priority,expires_at_ms FROM notify_async_jobs
     WHERE project=?1 AND channel=?2 AND event_id=?3`).bind(j.project,j.channel,j.eventId)
     .first<{state:AsyncState;payload_hash:string;priority:AsyncPriority;expires_at_ms:number}>();
-  if(!saved)throw Error('OUTBOX_UNAVAILABLE');
+  if(!saved)throw Error('ASYNC_CAPACITY_EXCEEDED');
   if(saved.payload_hash!==j.payloadHash||saved.priority!==j.priority||saved.expires_at_ms!==j.expiresAt)throw Error('EVENT_ID_REUSED');
   return {created:false,state:saved.state};
 }
@@ -70,8 +75,12 @@ export async function publishDue(db:NotifyDatabase,priority:AsyncPriority,queue:
   for(let i=0;i<limit;i++){
     const token=crypto.randomUUID();
     const row=await db.prepare(`UPDATE notify_async_jobs SET publish_token=?3,publish_after_ms=?4,updated_at_ms=?2
-      WHERE rowid=(SELECT rowid FROM notify_async_jobs WHERE priority=?1 AND state='pending'
-        AND due_at_ms<=?2 AND publish_after_ms<=?2 AND expires_at_ms>?2 ORDER BY due_at_ms,created_at_ms,rowid LIMIT 1)
+      WHERE rowid=(SELECT candidate.rowid FROM notify_async_jobs AS candidate WHERE candidate.priority=?1 AND candidate.state='pending'
+        AND candidate.due_at_ms<=?2 AND candidate.publish_after_ms<=?2 AND candidate.expires_at_ms>?2
+        ORDER BY (SELECT count(*) FROM notify_async_jobs AS active
+          WHERE active.project=candidate.project AND active.priority=candidate.priority
+          AND (active.state='sending' OR (active.state='pending' AND active.publish_after_ms>?2))),
+          candidate.due_at_ms,candidate.created_at_ms,candidate.rowid LIMIT 1)
       RETURNING project,channel,event_id,priority`).bind(priority,now,token,now+PUBLISH_LEASE).first<PublishedRow>();
     if(!row)break;
     let delay=REPUBLISH_DELAY;
@@ -89,6 +98,8 @@ export async function claimDelivery(db:NotifyDatabase,r:JobRef,now=Date.now()):P
     delivery_deadline_ms=?7,attempts=attempts+1,updated_at_ms=?6,publish_token=NULL
     WHERE project=?1 AND channel=?2 AND event_id=?3 AND priority=?4 AND state='pending'
       AND due_at_ms<=?6 AND expires_at_ms>?6 AND attempts<5
+      AND (SELECT count(*) FROM notify_async_jobs AS active WHERE active.project=?1 AND active.priority=?4 AND active.state='sending')<1
+      AND (SELECT count(*) FROM notify_async_jobs AS active WHERE active.priority=?4 AND active.state='sending')<CASE WHEN ?4='bulk' THEN 1 ELSE 2 END
     RETURNING sealed_payload,attempts,expires_at_ms`)
     .bind(r.project,r.channel,r.eventId,r.priority,token,now,now+DELIVERY_LEASE)
     .first<{sealed_payload:string;attempts:number;expires_at_ms:number}>();
