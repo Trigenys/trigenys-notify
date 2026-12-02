@@ -1,5 +1,5 @@
 import type {NotifyDatabase} from './group-routing.js';
-import {claimDelivery,finishDelivery,publishDue,reconcileJobs,
+import {claimDelivery,finishDelivery,publishDue,reconcileJobs,rearmContendedReference,
   type AsyncPriority,type AsyncChannel,type JobRef,type DeliveryClaim,type DeliveryOutcome,type QueueProducer} from './async-outbox.js';
 
 export const ASYNC_PRIORITIES=['critical','transactional','bulk'] as const;
@@ -8,6 +8,8 @@ export const ASYNC_QUEUE_NAMES={
   transactional:'notify-async-transactional-staging',
   bulk:'notify-async-bulk-staging'
 } as const;
+export const PRODUCTION_QUEUE_NAMES={critical:'notify-async-critical',transactional:'notify-async-transactional',bulk:'notify-async-bulk'} as const;
+export type QueueTopology=Readonly<Record<AsyncPriority,string>>;
 export type QueueBindings=Record<AsyncPriority,QueueProducer>;
 /** Structural subset of Cloudflare Message/MessageBatch; testable without Workers globals. */
 export interface QueueMessage {body:unknown;ack():void;retry(options?:{delaySeconds?:number}):void;}
@@ -24,14 +26,14 @@ export function parseQueueRef(body:unknown):JobRef|null{
     typeof b.priority!=='string'||!priorities.has(b.priority))return null;
   return {project:b.project,channel:b.channel as AsyncChannel,eventId:b.eventId,priority:b.priority as AsyncPriority};
 }
-export function queuePriority(name:string):AsyncPriority|null{
-  return ASYNC_PRIORITIES.find(p=>ASYNC_QUEUE_NAMES[p]===name)??null;
+export function queuePriority(name:string,topology:QueueTopology=ASYNC_QUEUE_NAMES):AsyncPriority|null{
+  return ASYNC_PRIORITIES.find(p=>topology[p]===name)??null;
 }
 /** Acknowledge each reference only after D1 has decided its fate. Invalid references go through
  * broker retries/DLQ; D1 remains authoritative for valid refs (including early or duplicate refs).
  * Exceptions from an actual provider boundary are ambiguous, never blind retries. */
-export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execute:DeliveryExecutor,clock:()=>number=Date.now){
-  const priority=queuePriority(batch.queue);
+export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execute:DeliveryExecutor,clock:()=>number=Date.now,topology:QueueTopology=ASYNC_QUEUE_NAMES){
+  const priority=queuePriority(batch.queue,topology);
   const stats={acked:0,retried:0,claimed:0,uncertain:0};
   for(const msg of batch.messages){
     const ref=parseQueueRef(msg.body);
@@ -49,6 +51,8 @@ export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execu
         }
         const state=await finishDelivery(db,claim,outcome,clock());
         if(state==='uncertain')stats.uncertain++;
+      }else if(await rearmContendedReference(db,ref,clock())){
+        msg.retry({delaySeconds:priority==='critical'?2:5});stats.retried++;continue;
       }
       // A null claim is not a failure: D1 retains pending work for reconciliation,
       // or another consumer owns it, or a terminal tombstone already exists.

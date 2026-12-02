@@ -7,6 +7,7 @@ import {fingerprintJob,sealJobPayload,openJobPayload,persistJob,publishDue,type 
 export const ASYNC_TELEGRAM_ROUTE=/^\/v2\/dispatch\/([a-z][a-z0-9-]{1,48})\/telegram(?:\/([a-f0-9]{64}))?$/;
 export interface AsyncTelegramEnv extends TelegramDispatchEnv {
   NOTIFY_ASYNC_ENABLED?:string;
+  NOTIFY_ASYNC_INTAKE_PAUSED?:string;
   NOTIFY_ASYNC_TELEGRAM_PROJECTS_JSON?:string;
   NOTIFY_ASYNC_KEYRING_JSON?:string;
   NOTIFY_ASYNC_TRANSACTIONAL?:QueueProducer;
@@ -62,6 +63,7 @@ export async function dispatchAsyncTelegram(request:Request,env:AsyncTelegramEnv
     }catch{return reply(503,{error:'OUTBOX_UNAVAILABLE'});}
   }
   if(request.method!=='POST')return reply(405,{error:'METHOD_NOT_ALLOWED'});
+  if(env.NOTIFY_ASYNC_INTAKE_PAUSED==='true')return reply(503,{error:'ASYNC_INTAKE_PAUSED'},{'retry-after':'60'});
   if(!env.NOTIFY_ASYNC_TRANSACTIONAL)return reply(503,{error:'QUEUE_NOT_CONFIGURED'});
   const upstream=new URL(request.url);upstream.pathname='/v1/dispatch/'+project+'/telegram';
   const prepared=await prepareTelegram(new Request(upstream,request),env,now);

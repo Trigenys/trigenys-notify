@@ -11,7 +11,7 @@ import {dispatchWhatsAppDirect,WHATSAPP_DIRECT_ROUTE,type WhatsAppDirectEnv} fro
 import {cleanupDirectReceipts} from '../../src/core/whatsapp-direct-receipts.js';
 import {dispatchTelegram,TELEGRAM_ROUTE,cleanupTelegramReceipts,type TelegramDispatchEnv} from '../../src/core/telegram-dispatch.js';
 import {dispatchAsyncTelegram,executeAsyncTelegram,ASYNC_TELEGRAM_ROUTE,type AsyncTelegramEnv} from '../../src/core/async-telegram.js';
-import {consumeAsyncBatch,pumpAsyncOutbox,type QueueBindings} from '../../src/core/async-queue-transport.js';
+import {consumeAsyncBatch,pumpAsyncOutbox,PRODUCTION_QUEUE_NAMES,ASYNC_QUEUE_NAMES,type QueueBindings} from '../../src/core/async-queue-transport.js';
 import type {QueueProducer} from '../../src/core/async-outbox.js';
 import {sendSmtpEmail} from './email-smtp.js';
 import {dispatchWhatsApp,WHATSAPP_ROUTE} from '../../src/core/whatsapp-dispatch.js';
@@ -272,7 +272,10 @@ export default {
   async queue(batch:MessageBatch<unknown>,env:Env):Promise<void>{
     // A disabled/unconfigured pilot must not consume or acknowledge pending work.
     if(env.NOTIFY_ASYNC_ENABLED!=='true'||!env.NOTIFY_DB){batch.retryAll({delaySeconds:60});return;}
-    const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,claim=>executeAsyncTelegram(claim,env));
+    const queueEnv=(env as Env & {NOTIFY_ASYNC_QUEUE_ENV?:string}).NOTIFY_ASYNC_QUEUE_ENV;
+    const topology=queueEnv==='production'?PRODUCTION_QUEUE_NAMES:queueEnv==='staging'?ASYNC_QUEUE_NAMES:null;
+    if(!topology){batch.retryAll({delaySeconds:60});return;}
+    const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,claim=>executeAsyncTelegram(claim,env),Date.now,topology);
     console.info('notify.async_batch',stats);
   },
   scheduled(event:ScheduledController,env:Env,context:ExecutionContext):void{

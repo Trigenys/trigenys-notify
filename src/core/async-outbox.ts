@@ -7,8 +7,8 @@ export type AsyncState='pending'|'sending'|'accepted'|'uncertain'|'dead'|'expire
 export interface JobRef {project:string;channel:AsyncChannel;eventId:string;priority:AsyncPriority;}
 export interface NewJob extends JobRef {payloadHash:string;sealedPayload:string;createdAt:number;expiresAt:number;}
 export interface DeliveryClaim extends JobRef {token:string;sealedPayload:string;attempts:number;expiresAt:number;}
-export interface IntakeLimits {perProject:number;perPriority:number;}
-export const DEFAULT_INTAKE_LIMITS:Readonly<IntakeLimits>={perProject:100,perPriority:1000};
+export interface IntakeLimits {perProject:number;perPriority:number;criticalReserve?:number;}
+export const DEFAULT_INTAKE_LIMITS:Readonly<IntakeLimits>={perProject:100,perPriority:1000,criticalReserve:10};
 export interface QueueProducer {
   send(body:JobRef):Promise<void>;
   metrics?():Promise<{backlogCount:number;backlogBytes:number;oldestMessageTimestamp?:Date}>;
@@ -50,6 +50,9 @@ export async function fingerprintJob(r:JobRef,expiresAt:number,canonicalPayload:
 /** Atomic intake and outbox record. A successful commit is the future v2 acceptance boundary. */
 export async function persistJob(db:NotifyDatabase,j:NewJob,now=Date.now(),limits:Readonly<IntakeLimits>=DEFAULT_INTAKE_LIMITS){
   if(!Number.isSafeInteger(limits.perProject)||!Number.isSafeInteger(limits.perPriority)||limits.perProject<1||limits.perPriority<limits.perProject||limits.perPriority>100000)throw Error('INVALID_INTAKE_LIMITS');
+  const reserve=limits.criticalReserve??0;
+  if(!Number.isSafeInteger(reserve)||reserve<0||reserve>=limits.perProject)throw Error('INVALID_INTAKE_LIMITS');
+  const projectLimit=j.priority==='critical'?limits.perProject:limits.perProject-reserve;
   assertRef(j);
   if(!/^[a-f0-9]{64}$/.test(j.payloadHash)||!/^v1\.[A-Za-z0-9_-]{1,32}\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/.test(j.sealedPayload)||
     j.sealedPayload.length>90000||!Number.isSafeInteger(j.createdAt)||!Number.isSafeInteger(j.expiresAt)||
@@ -60,7 +63,7 @@ export async function persistJob(db:NotifyDatabase,j:NewJob,now=Date.now(),limit
     WHERE (SELECT count(*) FROM notify_async_jobs WHERE project=?1 AND state IN ('pending','sending'))<?10
       AND (SELECT count(*) FROM notify_async_jobs WHERE priority=?4 AND state IN ('pending','sending'))<?11
     ON CONFLICT(project,channel,event_id) DO NOTHING RETURNING state`)
-    .bind(j.project,j.channel,j.eventId,j.priority,j.payloadHash,j.sealedPayload,j.createdAt,j.expiresAt,now,limits.perProject,limits.perPriority).first<{state:AsyncState}>();
+    .bind(j.project,j.channel,j.eventId,j.priority,j.payloadHash,j.sealedPayload,j.createdAt,j.expiresAt,now,projectLimit,limits.perPriority).first<{state:AsyncState}>();
   if(row)return {created:true,state:row.state};
   const saved=await db.prepare(`SELECT state,payload_hash,priority,expires_at_ms FROM notify_async_jobs
     WHERE project=?1 AND channel=?2 AND event_id=?3`).bind(j.project,j.channel,j.eventId)
@@ -109,6 +112,17 @@ export async function claimDelivery(db:NotifyDatabase,r:JobRef,now=Date.now()):P
     .bind(r.project,r.channel,r.eventId,r.priority,token,now,now+DELIVERY_LEASE)
     .first<{sealed_payload:string;attempts:number;expires_at_ms:number}>();
   return row?{...r,token,sealedPayload:row.sealed_payload,attempts:row.attempts,expiresAt:row.expires_at_ms}:null;
+}
+/** A due but contended job must not silently wait for the five-minute republish
+ * lease. Shorten only an unleased pending row; the conditional UPDATE fences
+ * concurrent claims and never increments provider attempts. */
+export async function rearmContendedReference(db:NotifyDatabase,r:JobRef,now=Date.now()):Promise<boolean>{
+  assertRef(r);
+  const row=await db.prepare(`UPDATE notify_async_jobs SET publish_after_ms=min(publish_after_ms,?6)
+    WHERE project=?1 AND channel=?2 AND event_id=?3 AND priority=?4 AND state='pending'
+      AND due_at_ms<=?5 AND expires_at_ms>?5 AND attempts<5 AND publish_token IS NULL
+    RETURNING state`).bind(r.project,r.channel,r.eventId,r.priority,now,now+5000).first<{state:AsyncState}>();
+  return row?.state==='pending';
 }
 export type DeliveryOutcome={kind:'accepted'|'uncertain'|'dead'}|{kind:'retry';delayMs:number}|{kind:'defer';delayMs:number};
 /** Retry only after a provider adapter proves the previous attempt was not accepted.

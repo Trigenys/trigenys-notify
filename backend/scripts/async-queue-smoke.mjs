@@ -19,7 +19,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   d1Databases:{NOTIFY_DB:'async-smoke'},
   queueProducers:producers,queueConsumers:consumers,
   bindings:{
-    NOTIFY_ASYNC_ENABLED:'true',NOTIFY_ASYNC_TELEGRAM_PROJECTS_JSON:JSON.stringify({fixture:true}),
+    NOTIFY_ASYNC_ENABLED:'true',NOTIFY_ASYNC_QUEUE_ENV:'staging',NOTIFY_ASYNC_TELEGRAM_PROJECTS_JSON:JSON.stringify({fixture:true}),
     NOTIFY_ASYNC_KEYRING_JSON:JSON.stringify({active:'test',encryption:{test:Buffer.alloc(32,1).toString('base64')},fingerprint:Buffer.alloc(32,2).toString('base64')}),
     TELEGRAM_DISPATCH_ENABLED:'true',TELEGRAM_FIXTURE_INGEST_KEY:key,
     TELEGRAM_FIXTURE_BOT_TOKEN:'123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef',
