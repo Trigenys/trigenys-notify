@@ -33,12 +33,12 @@ See [remote qualification evidence](docs/phase1-closure-evidence.md), [load qual
 
 - NTF-01/02: baseline and ADR exist; actual cost/SLO measurements and producer rollback contracts still open.
 - NTF-03/04: durable Telegram intake and outbox, queue transport, initial staging and duplicate tests validated. Remote scheduler recovery and production deployment remain open.
-- NTF-05/06: tenant caps, lane isolation, Telegram shared budgets and concurrent D1 admission qualified; SMTP/WAHA protection and local deferral correction awaiting CI and remote qualification. Additional paths and provider limits open.
-- NTF-07: replay engine and remote batch qualification validated; actual privileged Auth/broker integration and audited resolution open.
-- NTF-08: D1/native broker metrics implemented, external independent alert delivery and historical usage/costs open.
-- NTF-09: simulated 300-job burst, real 12-job broker burst and real D1 admission contention qualified; sustained remote capacity and failure tests open.
+- NTF-05/06: tenant caps, lane isolation, Telegram shared budgets and concurrent D1 admission qualified; SMTP/WAHA shared guards and local deferral qualified against isolated D1 (PR #95). Additional paths and real provider limits open.
+- NTF-07: replay engine and remote batch qualification validated; real Auth native PKCE login, signed audience-bound token and no implicit role verified (Auth #24; Notify #98 evidence). Explicit scoped role/grant and positive real broker operation still open.
+- NTF-08: D1/native broker metrics implemented, native issue and queue/DLQ threshold policies enabled for isolated staging; test email receipt and historical usage verified. Real incident delivery and silent-stall detection remain open.
+- NTF-09: simulated 300-job burst, real 108-job/216-reference multi-wave burst, real D1 admission contention and staging rollback qualified; sustained remote capacity and scheduled recovery remain open.
 - NTF-10: blocked by the above gates; do not activate live async traffic.
-- Retention: terminal payload scrubbing and read-only retention preview verified; actual metadata purge requires durable dedup contract and approved policy.
+- Retention: terminal payload scrubbing and read-only retention preview verified; dedup archive migration 0016 and synthetic compaction verified in isolated D1. Policy ratification, producer horizons and production purge remain open.
 
 
 ## Phase 2 — Platform Engineering (P1)
