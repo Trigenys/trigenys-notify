@@ -9,7 +9,7 @@ const key='I'.repeat(48);
 const names={critical:'notify-async-critical-staging',transactional:'notify-async-transactional-staging',bulk:'notify-async-bulk-staging'};
 const producers=Object.fromEntries(Object.entries(names).map(([p,queueName])=>['NOTIFY_ASYNC_'+p.toUpperCase(),{queueName}]));
 const consumers=Object.fromEntries(Object.values(names).map(queue=>[queue,{maxBatchSize:5,maxBatchTimeout:1,maxRetries:0,deadLetterQueue:queue+'-dlq'}]));
-const received=[];
+const received=[],outboundDiagnostics=[];
 const modules=[{type:'ESModule',path:resolve('.wrangler-dry-run/index.js')},
   ...(await readdir('.wrangler-dry-run')).filter(f=>f.endsWith('.html')).map(f=>({type:'Text',path:resolve('.wrangler-dry-run',f)}))];
 const mf=new Miniflare(convertV4MiniflareOptions({
@@ -27,9 +27,11 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   },
   outboundService:async(request)=>{
     const url=new URL(request.url);
-    assert.equal(url.hostname,'api.telegram.org');
-    assert.equal(url.pathname,'/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef/sendMessage');
-    const body=await request.json();received.push(body);
+    // Capture synthetic fixture routing for assertions outside the adapter's catch boundary.
+    const body=await request.json();
+    outboundDiagnostics.push({host:url.hostname,pathMatches:decodeURIComponent(url.pathname)==='/bot123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef/sendMessage',method:request.method});
+    received.push(body);
+    if(!outboundDiagnostics.at(-1).pathMatches||request.method!=='POST')return Response.json({ok:false},{status:400});
     if(body.text==='fixture ambiguous')return Response.json({ok:false},{status:502});
     return Response.json({ok:true,result:{message_id:42}});
   }
@@ -51,7 +53,13 @@ try{
   };
   async function waitState(id,expected){
     const end=Date.now()+15000;let current;
-    do{current=await status(id);if(current.state===expected)return current;await sleep(100);}while(Date.now()<end);
+    do{current=await status(id);if(current.state===expected)return current;
+      if(['accepted','uncertain','dead','expired'].includes(current.state))break;
+      await sleep(100);}while(Date.now()<end);
+    if(current?.state!==expected){
+      const receipt=await db.prepare('SELECT state,attempts FROM notify_telegram_deliveries WHERE project=?1 AND event_id=?2').bind('fixture',id).first();
+      console.error('Synthetic queue diagnostics',JSON.stringify({state:current?.state,receipt,outboundDiagnostics,receivedCount:received.length}));
+    }
     assert.equal(current?.state,expected,'broker did not settle job');
   }
   const good=event('a'.repeat(64),'fixture success');
@@ -72,6 +80,7 @@ try{
   assert.equal(received.filter(x=>x.text==='fixture success').length,1);
   assert.equal(received.filter(x=>x.text==='fixture ambiguous').length,1);
   assert.deepEqual(received[0].reply_markup.inline_keyboard,good.message.buttons);
+  assert.ok(outboundDiagnostics.every(x=>x.host==='api.telegram.org'&&x.pathMatches&&x.method==='POST'));
   const rows=await db.prepare("SELECT state,sealed_payload FROM notify_async_jobs ORDER BY event_id").all();
   assert.deepEqual(rows.results.map(x=>[x.state,x.sealed_payload]),[['accepted',null],['uncertain',null]]);
   console.log('Async broker + D1 smoke passed: authenticated intake, queue consumption, callbacks, duplicate suppression and ambiguous outcome; zero real sends.');
