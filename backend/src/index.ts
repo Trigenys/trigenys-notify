@@ -1,3 +1,4 @@
+import {logAsyncHealth} from '../../src/core/async-observability.js';
 import { verifyTelegramInitData, MiniAppError } from "../../src/telegram-auth.js";
 import miniappHtml from "../../web/miniapp.html";
 import { XeptionGateway, settingsFromEnv } from "../../src/xeption-gateway.js";
@@ -270,13 +271,15 @@ export default {
   async queue(batch:MessageBatch<unknown>,env:Env):Promise<void>{
     // A disabled/unconfigured pilot must not consume or acknowledge pending work.
     if(env.NOTIFY_ASYNC_ENABLED!=='true'||!env.NOTIFY_DB){batch.retryAll({delaySeconds:60});return;}
-    await consumeAsyncBatch(env.NOTIFY_DB,batch,claim=>executeAsyncTelegram(claim,env));
+    const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,claim=>executeAsyncTelegram(claim,env));
+    console.info('notify.async_batch',stats);
   },
   scheduled(event:ScheduledController,env:Env,context:ExecutionContext):void{
     if(env.NOTIFY_ASYNC_ENABLED==='true'&&env.NOTIFY_DB&&env.NOTIFY_ASYNC_CRITICAL&&env.NOTIFY_ASYNC_TRANSACTIONAL&&env.NOTIFY_ASYNC_BULK){
       const queues:QueueBindings={critical:env.NOTIFY_ASYNC_CRITICAL,transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK};
       context.waitUntil(pumpAsyncOutbox(env.NOTIFY_DB,queues).then(stats=>{
         console.info('notify.async_pump',stats);
+        return logAsyncHealth(env.NOTIFY_DB!);
       }).catch(()=>{console.warn('notify.async_pump_unavailable');}));
     }
     if(env.NOTIFY_DB)context.waitUntil(cleanupEmailReceipts(env.NOTIFY_DB).catch(()=>{
