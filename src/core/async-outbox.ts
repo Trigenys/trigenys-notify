@@ -108,23 +108,24 @@ export async function claimDelivery(db:NotifyDatabase,r:JobRef,now=Date.now()):P
     .first<{sealed_payload:string;attempts:number;expires_at_ms:number}>();
   return row?{...r,token,sealedPayload:row.sealed_payload,attempts:row.attempts,expiresAt:row.expires_at_ms}:null;
 }
-export type DeliveryOutcome={kind:'accepted'|'uncertain'|'dead'}|{kind:'retry';delayMs:number};
+export type DeliveryOutcome={kind:'accepted'|'uncertain'|'dead'}|{kind:'retry';delayMs:number}|{kind:'defer';delayMs:number};
 /** Retry only after a provider adapter proves the previous attempt was not accepted.
  * Unknown network outcomes and stale leases become terminal uncertain, never automatic resend. */
 export async function finishDelivery(db:NotifyDatabase,claim:DeliveryClaim,outcome:DeliveryOutcome,now=Date.now()){
-  let state:AsyncState=outcome.kind==='retry'?'pending':outcome.kind;
+  let state:AsyncState=outcome.kind==='retry'||outcome.kind==='defer'?'pending':outcome.kind;
   let due=now;
-  if(outcome.kind==='retry'){
+  if(outcome.kind==='retry'||outcome.kind==='defer'){
     if(!Number.isSafeInteger(outcome.delayMs)||outcome.delayMs<1000||outcome.delayMs>86400000)throw Error('INVALID_RETRY_DELAY');
     due=now+outcome.delayMs;
     if(due>=claim.expiresAt)state='expired';
-    else if(claim.attempts>=MAX_ATTEMPTS)state='dead';
+    else if(outcome.kind==='retry'&&claim.attempts>=MAX_ATTEMPTS)state='dead';
   }
   const row=await db.prepare(`UPDATE notify_async_jobs SET state=?6,due_at_ms=?7,publish_after_ms=?7,
     sealed_payload=CASE WHEN ?6='pending' THEN sealed_payload ELSE NULL END,
-    delivery_token=NULL,delivery_deadline_ms=NULL,updated_at_ms=?8
+    delivery_token=NULL,delivery_deadline_ms=NULL,updated_at_ms=?8,
+    attempts=CASE WHEN ?9=1 THEN attempts-1 ELSE attempts END
     WHERE project=?1 AND channel=?2 AND event_id=?3 AND priority=?4 AND state='sending' AND delivery_token=?5
-    RETURNING state`).bind(claim.project,claim.channel,claim.eventId,claim.priority,claim.token,state,due,now)
+    RETURNING state`).bind(claim.project,claim.channel,claim.eventId,claim.priority,claim.token,state,due,now,outcome.kind==='defer'?1:0)
     .first<{state:AsyncState}>();
   return row?.state??null;
 }
