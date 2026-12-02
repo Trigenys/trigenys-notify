@@ -202,8 +202,12 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
     const recipientDigest=new Uint8Array(await crypto.subtle.sign('HMAC',fingerprintKey,encoder.encode('telegram:recipient:'+event.recipient)));
     const recipientHash=Array.from(recipientDigest,b=>b.toString(16).padStart(2,'0')).join('');
     budget=await sharedBudget(env,botToken,event.recipient);
-    if(!(budget?await reserveSharedAttempt(db,project,recipientHash,now,limits,budget):await reserveAttempt(db,project,recipientHash,now,limits)))
-      return reply(429,{error:'RATE_LIMITED'},{'retry-after':'60'});
+    if(!(budget?await reserveSharedAttempt(db,project,recipientHash,now,limits,budget):await reserveAttempt(db,project,recipientHash,now,limits))){
+      const cooldown=budget?await db.prepare('SELECT until_ms FROM notify_telegram_bot_cooldown WHERE bot_id=?1')
+        .bind(budget.botId).first<{until_ms:number}>():null;
+      const seconds=Math.min(86400,Math.max(60,Math.ceil(((cooldown?.until_ms??now)-now)/1000)));
+      return reply(429,{error:'RATE_LIMITED'},{'retry-after':String(seconds)});
+    }
     const receipt=await claim(db,project,event.id,hash,Date.parse(event.expiresAt));
     if(receipt.state==='accepted')return accepted(receipt.messageId);
     if(receipt.state!=='claimed')return reply(503,{error:'TELEGRAM_DELIVERY_UNRESOLVED'});
