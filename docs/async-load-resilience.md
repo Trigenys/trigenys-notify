@@ -24,3 +24,17 @@ Use only the dedicated trigenys-notify-async-staging Worker, its five approved b
 6. Higher-volume remote tests, real D1 admission under concurrency, provider throttling, stale leases and recovery must be measured separately. Confirm Cloudflare usage allowance before increasing volume.
 
 Production exit gates remain provider budgets, per-tenant rate limits, independent alert delivery, retention, DLQ replay authorization and coordinated per-product canary/rollback.
+
+## Remote bounded-burst evidence — 2026-12-02
+
+PR #90 CI passed and merged as `07b79e03e520b2881c93aa27aeb91175c07eef4d`. Staging build `4ba276fc-f4ad-40fc-a5a3-011c5e875722` succeeded from `be25b40c815a22a9c9250009dab503a73d5b0e44`. Verified isolated D1 and three producers, no public or preview URLs, empty principal queues and disabled synthetic flag before activation.
+
+First seed attempt failed with D1 "too many SQL variables" (108 bound parameters). No queue references were sent from that attempt. Corrected the seed into three batches of four rows (36 parameters per batch). Run 1796208281600: 12 encrypted synthetic jobs directly seeded in D1; 24 reference messages submitted (each job duplicated).
+
+| Lane | Accepted (synthetic) | Attempts per job | Payload cleared | Insertion-to-terminal range |
+|---|---:|---:|---:|---:|
+| Critical | 4/4 | 1 | 4/4 | 3072–5035 ms |
+| Transactional | 4/4 | 1 | 4/4 | 3004–4974 ms |
+| Bulk | 4/4 | 1 | 4/4 | 3323–8902 ms |
+
+Final readback: 12/12 accepted with one attempt and scrubbed payload, zero backlog in all three principal queues. Synthetic activation flag reset to false and verified. No real provider calls. Prior DLQ evidence retained untouched. Timing includes seed/publication overhead and is not broker-only latency or a capacity guarantee. This is a small remote burst, not a remote multi-tenant stress test; no real provider or HTTP admission exercised. Further escalation requires quota and cost verification.
