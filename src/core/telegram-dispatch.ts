@@ -100,8 +100,23 @@ export async function cleanupTelegramReceipts(db:NotifyDatabase):Promise<void>{
     (SELECT rowid FROM notify_telegram_attempts WHERE created_at_ms<=?1 ORDER BY created_at_ms LIMIT 500)`)
     .bind(Date.now()-WINDOW_MS).run();
 }
+/** Resolve only this project's explicitly allowed producer binding. */
+export function telegramProducerKey(env:TelegramDispatchEnv,project:string,policy?:Record<string,unknown>|null){
+  if(!/^[a-z][a-z0-9-]{1,48}$/.test(project))return null;
+  if(policy===undefined){
+    try{const policies=plainObject(JSON.parse(env.TELEGRAM_PROJECTS_JSON||'{}'));
+      policy=policies&&Object.hasOwn(policies,project)?plainObject(policies[project]):null;}
+    catch{return null;}
+  }
+  const tenant=project.replaceAll('-','_').toUpperCase();
+  const dedicated='TELEGRAM_'+tenant+'_INGEST_KEY',shared=tenant+'_NOTIFY_INGEST_KEY';
+  const keyName=policy?.ingestKeySecret===undefined?dedicated:policy.ingestKeySecret;
+  if(keyName!==dedicated&&keyName!==shared)return null;
+  const key=env[keyName];
+  return typeof key==='string'&&key.length>=32&&key.length<=256?key:null;
+}
 /** One authorized private recipient per stable event. Callback ownership stays with the configured bot. */
-export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,http:typeof fetch=fetch,now=Date.now()):Promise<Response>{
+export async function prepareTelegram(request:Request,env:TelegramDispatchEnv,now=Date.now()){
   if(request.method!=='POST')return reply(405,{error:'METHOD_NOT_ALLOWED'});
   const project=new URL(request.url).pathname.match(TELEGRAM_ROUTE)?.[1];
   if(!project)return reply(404,{error:'NOT_FOUND'});
@@ -112,12 +127,7 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
   }catch{return reply(503,{error:'TELEGRAM_NOT_CONFIGURED'});}
   // Explicit policy may reuse this project's existing Notify producer credential.
   // Never accept another tenant's credential, an admin key or an implicit fallback.
-  const tenant=project.replaceAll('-','_').toUpperCase();
-  const dedicated='TELEGRAM_'+tenant+'_INGEST_KEY';
-  const shared=tenant+'_NOTIFY_INGEST_KEY';
-  const keyName=policy?.ingestKeySecret===undefined?dedicated:policy.ingestKeySecret;
-  if(keyName!==dedicated&&keyName!==shared)return reply(503,{error:'INGEST_NOT_CONFIGURED'});
-  const key=env[keyName];
+  const key=telegramProducerKey(env,project,policy);
   if(typeof key!=='string'||key.length<32||key.length>256)return reply(503,{error:'INGEST_NOT_CONFIGURED'});
   const received=request.headers.get('x-notify-auth')||'';
   if(received.length>256||!equalSecret(key,received))return reply(401,{error:'UNAUTHORIZED'});
@@ -134,7 +144,13 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
   let event:ReturnType<typeof parseEvent>;
   try{event=parseEvent(await limitedJson(request,16384),project,prefixes,now);}
   catch(error){return reply(error instanceof Error&&error.message==='BODY_TOO_LARGE'?413:400,{error:'INVALID_TELEGRAM_EVENT'});}
-  const db=env.NOTIFY_DB;
+  return {project,key,limits,botToken,event,db:env.NOTIFY_DB};
+}
+/** v1 delivery and async executor share the exact authorization, validation and provider receipt path. */
+export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,http:typeof fetch=fetch,now=Date.now()):Promise<Response>{
+  const prepared=await prepareTelegram(request,env,now);
+  if(prepared instanceof Response)return prepared;
+  const {project,key,limits,botToken,event,db}=prepared;
   let token:string;
   const accepted=(messageId:string)=>reply(202,{accepted:true,project,channel:'telegram',eventId:event.id,messageId});
   try{
