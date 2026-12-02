@@ -1,4 +1,4 @@
-import {logAsyncHealth} from '../../src/core/async-observability.js';
+import {logAsyncHealth,logBrokerHealth} from '../../src/core/async-observability.js';
 import {consumeAsyncBatch,pumpAsyncOutbox,type QueueBindings} from '../../src/core/async-queue-transport.js';
 import type {NotifyDatabase} from '../../src/core/group-routing.js';
 import type {DeliveryClaim,DeliveryOutcome} from '../../src/core/async-outbox.js';
@@ -30,6 +30,7 @@ export default {
         transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK});
       console.info('notify.async_pump',stats);
     }catch{console.warn('notify.async_pump_unavailable');}
-    await logAsyncHealth(env.NOTIFY_DB);
+    await Promise.all([logAsyncHealth(env.NOTIFY_DB),logBrokerHealth({critical:env.NOTIFY_ASYNC_CRITICAL,
+      transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK})]);
   }
 } satisfies ExportedHandler<Env>;

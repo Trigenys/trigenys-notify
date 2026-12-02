@@ -23,3 +23,15 @@ Migration 0012 adds a partial recent-terminal index; verify query plan and D1 re
 5. Before live rollout configure independent operator alerts using existing approved infrastructure (avoid recursive Notify failure alerts); verify delivery, deduplication, escalation and recovery in staging. Measure queue age and DLQ metrics from Cloudflare, and account costs. Set retention and thresholds from benchmarks.
 
 No new recurring monitoring or scheduled task is created by this change.
+
+## Native broker metrics — NTF-08 second slice
+
+Use the existing three producer bindings' metrics() method on the existing enabled async reconciliation path. Emit notify.broker_health and notify.broker_health_signal separately from D1 health; missing API support, failed calls and unknown oldest timestamps are explicit. No new Worker credential or scheduled job. Stage config remains disabled and no cron is added. Runtime compatibility still requires a remote enabled synthetic test.
+
+For all six staging queues, including DLQs, use the on-demand read-only command from backend:
+`npm run ops:async-broker-health`
+It uses an existing authorized CLOUDFLARE_API_TOKEN from the operator's environment (Queues Read), discovers the six exact queue names from the staging topology and only performs GET requests. Never put the token in a Worker, repository or logs. Exit 0 = complete/no signal, 1 = unavailable or unknown age, 2 = complete with incident signal. No destructive peek, pull, ack or replay. No notification is sent by the command. Native metric API reference: https://developers.cloudflare.com/queues/observability/metrics/.
+
+Remote snapshot 2026-12-02: all three principal queues empty; critical and bulk DLQ empty; transactional DLQ count 1 / 141 bytes, retained intentionally from the earlier misrouting test. Cloudflare returned oldest timestamp 0 for that nonempty DLQ; its age is unknown, not zero. Migration 0012 applied and index verified on isolated staging D1 only. No synthetic worker activation or real notification.
+
+Account alert capability audit: Workers Observability alerts and custom analytics are listed; email and webhooks are eligible, PagerDuty is not. No dedicated Queues alert type is listed. Existing account policies cover billing and token security. No existing Notify-specific external alert policy was found. The exposed Cloudflare API has no monitor-creation endpoint for the log-query monitor required here. Do not claim that external alarms are operational merely because logs or alert destinations are available. Native Monitor configuration and an end-to-end test with an approved independent operator destination remain gates. No account-wide policy created, no destination copied or new token generated. Historical billable operations and cost telemetry remain to be measured through GraphQL.

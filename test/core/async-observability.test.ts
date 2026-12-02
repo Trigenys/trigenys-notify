@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {routingDb} from '../support/notify-db.js';
 import {persistJob,claimDelivery,finishDelivery,type NewJob,type JobRef} from '../../src/core/async-outbox.js';
-import {readAsyncHealth,logAsyncHealth,HEALTH_WINDOW_MS} from '../../src/core/async-observability.js';
+import {readAsyncHealth,logAsyncHealth,logBrokerHealth,HEALTH_WINDOW_MS} from '../../src/core/async-observability.js';
 const now=Date.parse('2026-12-02T10:00:00Z');
 const job=(n:number,priority:JobRef['priority']='transactional',createdAt=now-180000):NewJob=>({
   project:'private-project',channel:'telegram',eventId:n.toString(16).padStart(64,'0'),priority,
@@ -43,4 +43,17 @@ test('logs health and failure without raw exception or confidential fields',asyn
     assert.equal(entries[2][0],'notify.async_health_unavailable');
     assert.doesNotMatch(JSON.stringify(entries),/SECRET TOKEN|private-project|fixture\.AAAA/);
   }finally{close();}
+});
+
+test('native broker sampling distinguishes delayed, unknown and unavailable lanes',async()=>{
+  const entries:unknown[][]=[];const logger={info(...a:unknown[]){entries.push(a);},warn(...a:unknown[]){entries.push(a);}};
+  const send=async()=>{};
+  const h=await logBrokerHealth({
+    critical:{send,metrics:async()=>({backlogCount:3,backlogBytes:300,oldestMessageTimestamp:new Date(now-31000)})},
+    transactional:{send,metrics:async()=>({backlogCount:1,backlogBytes:100})},
+    bulk:{send}
+  },now,logger);
+  assert.deepEqual(h.signals.map(s=>s.code),['BROKER_BACKLOG_AGE','BROKER_AGE_UNKNOWN','BROKER_METRICS_UNAVAILABLE']);
+  assert.equal(entries[0][0],'notify.broker_health');
+  assert.equal(entries[1][0],'notify.broker_health_signal');
 });
