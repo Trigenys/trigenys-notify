@@ -37,3 +37,15 @@ All three distinct jobs reached terminal state and none recorded a second delive
 DLQ test submitted: critical reference from this run intentionally sent to the transactional queue. Expected: rejected by priority validation, retried, then routed to transactional DLQ without a new delivery attempt. Arrival has NOT yet been verified. The synthetic flag remains enabled to allow retries. No automatic DLQ replay, scheduled reconciliation or production activation is configured. Verify the DLQ result and disable the runtime synthetic flag when the test window is closed.
 
 Remaining gates: remote fault injection and DLQ inspection/replay, quotas/fairness, metrics/alerts, load tests, retention policy and production opt-in.
+
+## DLQ validation — confirmed 2026-12-02
+
+Non-destructive peek of the actual transactional DLQ returned the intentionally misrouted critical reference, with source metadata identifying `notify-async-transactional-staging`. The original critical job remained accepted with exactly one attempt. The synthetic runtime flag has been reset to false and verified. The DLQ record is retained for inspection; no replay or purge performed.
+
+## NTF-05/06 — bounded admission and fairness (implementation)
+
+Initial fixed pilot limits, subject to measurement: 100 active jobs per project across lanes, 1,000 active jobs per lane across projects. The atomic conditional insert admits no new job beyond either bound; matching idempotent replay still returns its existing state and a conflicting replay returns 409. New submissions rejected for capacity receive HTTP 429 and Retry-After: 60, not durable acceptance. Producers must retain rejected jobs in their own outbox. Existing pending/sending jobs are not discarded to free space. Reconciliation remains necessary to release expired and stale jobs.
+
+Publication favors projects with fewer outstanding publications or active claims in that lane; ties follow due time and creation order. This is a bounded fairness heuristic, not strict round robin or a guarantee of latency. Claims allow one active job per project per lane and 2/2/1 active jobs across the critical/transactional/bulk lanes respectively. Atomic SQL checks enforce these limits even with concurrent consumers. A blocked claim does not increment attempts; pending work remains in D1 for the reconciler. Current republish delay can increase latency under contention and must be tuned before live rollout. Caps apply to the asynchronous D1 pipeline only, not synchronous v1 sends or account-wide provider concurrency. Project is the current isolation boundary, not a future organization-level tenant hierarchy. Existing Telegram per-hour/per-recipient attempt controls still apply.
+
+Migration 0011 adds partial indexes for active capacity queries. Not applied remotely in this PR. Four SQLite regression tests cover admission, replays, priority isolation, scheduling fairness and atomic concurrency. Actual D1/broker load testing, configurable per-tenant policy, rate-based intake limits and shared-provider concurrency budgets remain rollout gates.
