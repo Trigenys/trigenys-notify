@@ -1,3 +1,4 @@
+import {archivedJob} from './async-dedup-archive.js';
 import {equalSecret} from './email-dispatch.js';
 import {plainObject} from './email-contracts.js';
 import {prepareTelegram,telegramProducerKey,dispatchTelegram,type TelegramDispatchEnv} from './telegram-dispatch.js';
@@ -54,7 +55,9 @@ export async function dispatchAsyncTelegram(request:Request,env:AsyncTelegramEnv
     try{
       const row=await db.prepare(`SELECT state,attempts,updated_at_ms FROM notify_async_jobs WHERE project=?1 AND channel='telegram' AND event_id=?2`)
         .bind(project,id).first<{state:string;attempts:number;updated_at_ms:number}>();
-      return row?reply(200,{project,channel:'telegram',eventId:id,state:row.state,attempts:row.attempts,updatedAt:row.updated_at_ms})
+      if(row)return reply(200,{project,channel:'telegram',eventId:id,state:row.state,attempts:row.attempts,updatedAt:row.updated_at_ms});
+      const archived=await archivedJob(db,project,'telegram',id);
+      return archived?reply(200,{project,channel:'telegram',eventId:id,state:archived.state,attempts:null,updatedAt:archived.updated_at_ms,archived:true})
         :reply(404,{error:'NOT_FOUND'});
     }catch{return reply(503,{error:'OUTBOX_UNAVAILABLE'});}
   }
