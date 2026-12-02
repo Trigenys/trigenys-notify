@@ -22,13 +22,13 @@ Opt-in server-to-server route: `POST /v1/dispatch/{project}/telegram`. Notify se
 }
 ```
 
-Use Content-Type application/json and x-notify-auth with a dedicated product/channel secret. No token, bot identity, provider URL or arbitrary reply_markup from the caller. Project must match the path. One stable SHA-256 delivery ID per source event **and recipient**; retry with the same payload and expiry. Recipient is a positive private chat ID in string form. Four rows of at most four buttons, 1–64 UTF-8 bytes per callback, exact configured action or colon-delimited suffix. Text is plain and bounded. Maximum lifetime 24 hours. The example callback strings are illustrative: Xeption must preserve its actual resource context and callback format.
+Use Content-Type application/json and x-notify-auth with the configured product credential. Xeption explicitly reuses its existing server-side XEPTION_NOTIFY_INGEST_KEY. No token, bot identity, provider URL or arbitrary reply_markup from the caller. Project must match the path. One stable SHA-256 delivery ID per source event **and recipient**; retry with the same payload and expiry. Recipient is a positive private chat ID in string form. Four rows of at most four buttons, 1–64 UTF-8 bytes per callback, exact configured action or colon-delimited suffix. Text is plain and bounded. Maximum lifetime 24 hours. The example callback strings are illustrative: Xeption must preserve its actual resource context and callback format.
 
 ## Configuration (disabled until coordinated rollout)
 
 - TELEGRAM_DISPATCH_ENABLED=true only after verification.
-- TELEGRAM_XEPTION_INGEST_KEY: new scoped secret (32–256 characters), securely configure in Notify and Xeption.
-- TELEGRAM_PROJECTS_JSON: non-secret server policy, e.g. {"xeption":{"enabled":true,"botTokenSecret":"TELEGRAM_BOT_TOKEN","callbackPrefixes":["nav:lpb_attach","nav:lpb_reject"],"limits":{"perHour":60,"perRecipientPerHour":10}}}.
+- XEPTION_NOTIFY_INGEST_KEY: existing Xeption producer credential (32–256 characters), already used by the central WhatsApp route. The policy explicitly authorizes its Telegram use too. Other tenants default to a dedicated TELEGRAM_<PROJECT>_INGEST_KEY unless explicitly configured to use their own <PROJECT>_NOTIFY_INGEST_KEY. No implicit fallback.
+- TELEGRAM_PROJECTS_JSON: non-secret server policy, e.g. {"xeption":{"enabled":true,"ingestKeySecret":"XEPTION_NOTIFY_INGEST_KEY","botTokenSecret":"TELEGRAM_BOT_TOKEN","callbackPrefixes":["nav:lpb_attach","nav:lpb_reject"],"limits":{"perHour":60,"perRecipientPerHour":10}}}.
 - TELEGRAM_BOT_TOKEN: existing Xeption bot binding used by the Mini App/watchdog, if actually configured. Do not rotate or copy it into payloads; verify bot identity without printing the token. For other products use their own bot secret binding and policy.
 - Apply migrations 0008 and 0009 to the existing D1 before enabling; no new database.
 
@@ -50,4 +50,4 @@ References: https://core.telegram.org/bots/api#sendmessage ; https://core.telegr
 
 ## Secret handoff
 
-Generate one dedicated high-entropy key in an authorized local shell and install the same value directly into the Cloudflare Worker as TELEGRAM_XEPTION_INGEST_KEY and the Xeption server-side secret store under the consumer's configured variable name. Do not paste the value in issues, chats, commits or logs. No reuse of WhatsApp or email ingest keys. Keep the source delivery switch off until the server route is enabled and authenticated validation is confirmed. A request with valid credentials and intentionally invalid JSON must return 400 without a provider call; no real staff notification is necessary for this readiness test.
+Xeption reuses XEPTION_NOTIFY_INGEST_KEY directly in both server-side environments. This explicitly expands the existing trusted producer credential to Telegram, so rotation/revocation affects both channels. No new key or alias is needed. Do not expose the value in issues, chats, commits or logs. Never accept another tenant's credential, admin credentials or provider tokens. Keep the source delivery switch off until the server route is enabled and authenticated validation is confirmed. A request with valid credentials and intentionally invalid JSON must return 400 without a provider call; no real staff notification is necessary for this readiness test.
