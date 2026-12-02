@@ -53,7 +53,8 @@ test('confirmed Telegram 429 shares cooldown across v1/v2; accepted replay remai
     assert.equal((await dispatchAsyncTelegram(request('beta',3,'123456781',now,2),e,now)).status,202);
     const ref:JobRef={project:'beta',channel:'telegram',eventId:'3'.padStart(64,'0'),priority:'transactional'};
     const claim=await claimDelivery(db,ref,now);assert.ok(claim);
-    assert.equal((await executeAsyncTelegram(claim,e,ok,now)).kind,'retry');
+    const result=await executeAsyncTelegram(claim,e,ok,now);
+    assert.equal(result.kind,'retry');assert.ok(result.kind==='retry'&&result.delayMs>=180000);
     assert.equal(calls,2);
     assert.equal((await dispatchTelegram(request('gamma',4,'123456789'),e,ok,now)).status,202);
     assert.equal(calls,3);
