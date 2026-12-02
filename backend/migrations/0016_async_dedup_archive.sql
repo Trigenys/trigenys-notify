@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS notify_async_dedup_archive (
  PRIMARY KEY(project,channel,event_id)
 ) WITHOUT ROWID;
 
+-- statement-breakpoint
 -- Atomic with the original DELETE, including concurrent intake transactions.
 CREATE TRIGGER IF NOT EXISTS notify_async_archive_before_delete
  BEFORE DELETE ON notify_async_jobs
@@ -22,6 +23,7 @@ CREATE TRIGGER IF NOT EXISTS notify_async_archive_before_delete
    INSERT INTO notify_async_dedup_archive(project,channel,event_id,priority,payload_hash,state,expires_at_ms,updated_at_ms)
      VALUES(OLD.project,OLD.channel,OLD.event_id,OLD.priority,OLD.payload_hash,OLD.state,OLD.expires_at_ms,OLD.updated_at_ms);
  END;
+-- statement-breakpoint
 CREATE TRIGGER IF NOT EXISTS notify_async_archive_prevent_reuse
  BEFORE INSERT ON notify_async_jobs
  WHEN EXISTS(SELECT 1 FROM notify_async_dedup_archive a WHERE a.project=NEW.project AND a.channel=NEW.channel AND a.event_id=NEW.event_id)
