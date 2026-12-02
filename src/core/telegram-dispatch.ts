@@ -10,8 +10,8 @@ export interface TelegramDispatchEnv {
   TELEGRAM_PROJECTS_JSON?:string;
   NOTIFY_DB?:NotifyDatabase;
 }
-const reply=(status:number,body:object)=>new Response(JSON.stringify(body),{
-  status,headers:{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'}
+const reply=(status:number,body:object,headers:Record<string,string>={})=>new Response(JSON.stringify(body),{
+  status,headers:{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff',...headers}
 });
 const encoder=new TextEncoder();
 function parseEvent(value:unknown,project:string,prefixes:string[],now:number){
@@ -43,6 +43,31 @@ function parseEvent(value:unknown,project:string,prefixes:string[],now:number){
   }
   return {version:1,project,id:d.id,occurredAt:d.occurredAt,expiresAt:d.expiresAt,recipient:d.recipient,message:{text:m.text,buttons}};
 }
+const WINDOW_MS=3600000;
+function limitsFor(policy:Record<string,unknown>){
+  const raw=policy.limits===undefined?{perHour:60,perRecipientPerHour:10}:plainObject(policy.limits);
+  if(!raw)return null;
+  const p=raw.perHour,r=raw.perRecipientPerHour;
+  if(typeof p!=='number'||!Number.isInteger(p)||p<1||p>1000||
+    typeof r!=='number'||!Number.isInteger(r)||r<1||r>p||r>100)return null;
+  return {perHour:p,perRecipientPerHour:r};
+}
+async function receiptFor(db:NotifyDatabase,project:string,id:string){
+  return db.prepare(`SELECT state,payload_hash,provider_message_id,attempts FROM notify_telegram_deliveries
+    WHERE project=?1 AND event_id=?2`).bind(project,id).first<{state:string;payload_hash:string;provider_message_id:string|null;attempts:number}>();
+}
+/** Admission is one atomic SQLite write, not a racy read followed by an insert.
+ * Count reservations conservatively, including failed or concurrent attempts. */
+async function reserveAttempt(db:NotifyDatabase,project:string,recipientHash:string,now:number,limits:{perHour:number;perRecipientPerHour:number}){
+  const id=crypto.randomUUID();
+  const row=await db.prepare(`INSERT INTO notify_telegram_attempts(reservation_id,project,recipient_hash,created_at_ms)
+    SELECT ?1,?2,?3,?4
+    WHERE (SELECT count(*) FROM notify_telegram_attempts WHERE project=?2 AND created_at_ms>?5)<?6
+      AND (SELECT count(*) FROM notify_telegram_attempts WHERE project=?2 AND recipient_hash=?3 AND created_at_ms>?5)<?7
+    RETURNING reservation_id`).bind(id,project,recipientHash,now,now-WINDOW_MS,limits.perHour,limits.perRecipientPerHour)
+    .first<{reservation_id:string}>();
+  return row?.reservation_id===id;
+}
 async function claim(db:NotifyDatabase,project:string,id:string,hash:string,expiresAt:number){
   const token=crypto.randomUUID();
   const row=await db.prepare(`INSERT INTO notify_telegram_deliveries
@@ -71,6 +96,9 @@ export async function cleanupTelegramReceipts(db:NotifyDatabase):Promise<void>{
   await db.prepare(`DELETE FROM notify_telegram_deliveries WHERE rowid IN
     (SELECT rowid FROM notify_telegram_deliveries WHERE expires_at_ms<?1 ORDER BY expires_at_ms LIMIT 200)`)
     .bind(Date.now()).run();
+  await db.prepare(`DELETE FROM notify_telegram_attempts WHERE rowid IN
+    (SELECT rowid FROM notify_telegram_attempts WHERE created_at_ms<=?1 ORDER BY created_at_ms LIMIT 500)`)
+    .bind(Date.now()-WINDOW_MS).run();
 }
 /** One authorized private recipient per stable event. Callback ownership stays with the configured bot. */
 export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,http:typeof fetch=fetch,now=Date.now()):Promise<Response>{
@@ -87,6 +115,8 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
   const received=request.headers.get('x-notify-auth')||'';
   if(received.length>256||!equalSecret(key,received))return reply(401,{error:'UNAUTHORIZED'});
   if(env.TELEGRAM_DISPATCH_ENABLED!=='true'||policy?.enabled!==true)return reply(503,{error:'CHANNEL_DISABLED'});
+  const limits=limitsFor(policy);
+  if(!limits)return reply(503,{error:'TELEGRAM_NOT_CONFIGURED'});
   const secret=policy.botTokenSecret,prefixes=policy.callbackPrefixes;
   if(typeof secret!=='string'||!/^TELEGRAM_[A-Z0-9_]{1,60}$/.test(secret)||!Array.isArray(prefixes)||!prefixes.length||prefixes.length>32||
     !prefixes.every(p=>typeof p==='string'&&/^[a-zA-Z0-9_:-]{1,48}$/.test(p))||!env.NOTIFY_DB)
@@ -104,6 +134,14 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
     const fingerprintKey=await crypto.subtle.importKey('raw',encoder.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
     const digest=new Uint8Array(await crypto.subtle.sign('HMAC',fingerprintKey,encoder.encode(JSON.stringify({event,botId:botToken.split(':')[0]}))));
     const hash=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+    const saved=await receiptFor(db,project,event.id);
+    if(saved&&saved.payload_hash!==hash)return reply(409,{error:'EVENT_ID_REUSED'});
+    if(saved?.state==='accepted'&&saved.provider_message_id)return accepted(saved.provider_message_id);
+    if(saved&&(saved.state!=='retry'||saved.attempts>=3))return reply(503,{error:'TELEGRAM_DELIVERY_UNRESOLVED'});
+    const recipientDigest=new Uint8Array(await crypto.subtle.sign('HMAC',fingerprintKey,encoder.encode('telegram:recipient:'+event.recipient)));
+    const recipientHash=Array.from(recipientDigest,b=>b.toString(16).padStart(2,'0')).join('');
+    if(!await reserveAttempt(db,project,recipientHash,now,limits))
+      return reply(429,{error:'RATE_LIMITED'},{'retry-after':'60'});
     const receipt=await claim(db,project,event.id,hash,Date.parse(event.expiresAt));
     if(receipt.state==='accepted')return accepted(receipt.messageId);
     if(receipt.state!=='claimed')return reply(503,{error:'TELEGRAM_DELIVERY_UNRESOLVED'});
