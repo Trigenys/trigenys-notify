@@ -12,7 +12,9 @@
     "dev": "wrangler dev --config wrangler.production.jsonc",
     "test:async-queues": "node scripts/async-queue-smoke.mjs",
     "ops:async-broker-health": "node scripts/async-broker-health.mjs",
-    "ops:async-usage": "node scripts/async-usage.mjs"
+    "ops:async-usage": "node scripts/async-usage.mjs",
+    "ops:async-operator:build": "esbuild src/async-operator-cli.ts --bundle --platform=node --format=esm --outfile=.ops/async-operator.mjs",
+    "ops:async-operator": "node .ops/async-operator.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261021.1",
@@ -20,9 +22,11 @@
     "miniflare": "5.20261019.1-beta",
     "smtp-server": "3.21.3",
     "typescript": "^5.8.3",
-    "wrangler": "4.151.3"
+    "wrangler": "4.151.3",
+    "esbuild": "0.28.2"
   },
   "dependencies": {
-    "nodemailer": "10.3.1"
+    "nodemailer": "10.3.1",
+    "jose": "6.2.17"
   }
 }
