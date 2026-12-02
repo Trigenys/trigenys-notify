@@ -94,7 +94,7 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
   const botToken=env[secret];
   if(typeof botToken!=='string'||!/^\d{4,}:[a-zA-Z0-9_-]{15,}$/.test(botToken))return reply(503,{error:'TELEGRAM_NOT_CONFIGURED'});
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON_REQUIRED'});
-  let event;
+  let event:ReturnType<typeof parseEvent>;
   try{event=parseEvent(await limitedJson(request,16384),project,prefixes,now);}
   catch(error){return reply(error instanceof Error&&error.message==='BODY_TOO_LARGE'?413:400,{error:'INVALID_TELEGRAM_EVENT'});}
   const db=env.NOTIFY_DB;
