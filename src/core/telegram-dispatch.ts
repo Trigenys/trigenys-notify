@@ -1,0 +1,116 @@
+import {TelegramAdapter,type TelegramCallbackButton} from './channels.js';
+import {equalSecret,limitedJson} from './email-dispatch.js';
+import {plainObject} from './email-contracts.js';
+import type {NotifyDatabase} from './group-routing.js';
+
+export const TELEGRAM_ROUTE=/^\/v1\/dispatch\/([a-z][a-z0-9-]{1,48})\/telegram$/;
+export interface TelegramDispatchEnv {
+  [key:string]:unknown;
+  TELEGRAM_DISPATCH_ENABLED?:string;
+  TELEGRAM_PROJECTS_JSON?:string;
+  NOTIFY_DB?:NotifyDatabase;
+}
+const reply=(status:number,body:object)=>new Response(JSON.stringify(body),{
+  status,headers:{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'}
+});
+const encoder=new TextEncoder();
+function parseEvent(value:unknown,project:string,prefixes:string[],now:number){
+  const d=plainObject(value),m=plainObject(d?.message);
+  if(!d||!m||Object.keys(d).some(k=>!['version','project','id','occurredAt','expiresAt','recipient','message'].includes(k))||
+    Object.keys(m).some(k=>!['text','buttons'].includes(k))||d.version!==1||d.project!==project||
+    typeof d.id!=='string'||!/^[a-f0-9]{64}$/.test(d.id)||
+    typeof d.recipient!=='string'||!/^\d{5,16}$/.test(d.recipient)||d.recipient.startsWith('0')||
+    typeof d.occurredAt!=='string'||typeof d.expiresAt!=='string'||
+    !Number.isFinite(Date.parse(d.occurredAt))||!Number.isFinite(Date.parse(d.expiresAt))||
+    Date.parse(d.occurredAt)>now+60000||Date.parse(d.expiresAt)<=now||
+    Date.parse(d.expiresAt)<=Date.parse(d.occurredAt)||Date.parse(d.expiresAt)-Date.parse(d.occurredAt)>86400000||
+    typeof m.text!=='string'||!m.text.trim()||m.text.length>4096||
+    !Array.isArray(m.buttons)||m.buttons.length<1||m.buttons.length>4)throw Error('INVALID_EVENT');
+  const buttons:TelegramCallbackButton[][]=[];
+  for(const row of m.buttons){
+    if(!Array.isArray(row)||row.length<1||row.length>4)throw Error('INVALID_BUTTONS');
+    const clean:TelegramCallbackButton[]=[];
+    for(const item of row){
+      const b=plainObject(item);
+      if(!b||Object.keys(b).some(k=>!['text','callback_data'].includes(k))||
+        typeof b.text!=='string'||!b.text.trim()||b.text.length>80||
+        typeof b.callback_data!=='string'||encoder.encode(b.callback_data).length>64||
+        !prefixes.some(p=>b.callback_data===p||(typeof b.callback_data==='string'&&b.callback_data.startsWith(p+':'))))
+        throw Error('INVALID_BUTTON');
+      clean.push({text:b.text,callback_data:b.callback_data});
+    }
+    buttons.push(clean);
+  }
+  return {version:1,project,id:d.id,occurredAt:d.occurredAt,expiresAt:d.expiresAt,recipient:d.recipient,message:{text:m.text,buttons}};
+}
+async function claim(db:NotifyDatabase,project:string,id:string,hash:string,expiresAt:number){
+  const token=crypto.randomUUID();
+  const row=await db.prepare(`INSERT INTO notify_telegram_deliveries
+    (project,event_id,payload_hash,state,claim_token,attempts,expires_at_ms,updated_at_ms)
+    VALUES(?1,?2,?3,'sending',?4,1,?5,?6)
+    ON CONFLICT(project,event_id) DO UPDATE SET state='sending',claim_token=excluded.claim_token,
+    attempts=notify_telegram_deliveries.attempts+1,updated_at_ms=excluded.updated_at_ms
+    WHERE notify_telegram_deliveries.state='retry' AND notify_telegram_deliveries.attempts<3
+    AND notify_telegram_deliveries.payload_hash=excluded.payload_hash
+    RETURNING claim_token`).bind(project,id,hash,token,expiresAt+86400000,Date.now()).first<{claim_token:string}>();
+  if(row?.claim_token===token)return {state:'claimed' as const,token};
+  const saved=await db.prepare(`SELECT state,payload_hash,provider_message_id FROM notify_telegram_deliveries
+    WHERE project=?1 AND event_id=?2`).bind(project,id).first<{state:string;payload_hash:string;provider_message_id:string|null}>();
+  if(!saved)throw Error('RECEIPT_UNAVAILABLE');
+  if(saved.payload_hash!==hash)throw Error('EVENT_ID_REUSED');
+  return saved.state==='accepted'&&saved.provider_message_id
+    ?{state:'accepted' as const,messageId:saved.provider_message_id}:{state:'blocked' as const};
+}
+async function finish(db:NotifyDatabase,project:string,id:string,token:string,state:'accepted'|'retry'|'uncertain',messageId:string|null){
+  const row=await db.prepare(`UPDATE notify_telegram_deliveries SET state=?4,provider_message_id=?5,updated_at_ms=?6
+    WHERE project=?1 AND event_id=?2 AND claim_token=?3 AND state='sending' RETURNING state`)
+    .bind(project,id,token,state,messageId,Date.now()).first<{state:string}>();
+  if(!row)throw Error('RECEIPT_UNAVAILABLE');
+}
+export async function cleanupTelegramReceipts(db:NotifyDatabase):Promise<void>{
+  await db.prepare(`DELETE FROM notify_telegram_deliveries WHERE rowid IN
+    (SELECT rowid FROM notify_telegram_deliveries WHERE expires_at_ms<?1 ORDER BY expires_at_ms LIMIT 200)`)
+    .bind(Date.now()).run();
+}
+/** One authorized private recipient per stable event. Callback ownership stays with the configured bot. */
+export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,http:typeof fetch=fetch,now=Date.now()):Promise<Response>{
+  if(request.method!=='POST')return reply(405,{error:'METHOD_NOT_ALLOWED'});
+  const project=new URL(request.url).pathname.match(TELEGRAM_ROUTE)?.[1];
+  if(!project)return reply(404,{error:'NOT_FOUND'});
+  let policy:Record<string,unknown>|null;
+  try{
+    const policies=plainObject(JSON.parse(env.TELEGRAM_PROJECTS_JSON||'{}'));
+    policy=policies&&Object.hasOwn(policies,project)?plainObject(policies[project]):null;
+  }catch{return reply(503,{error:'TELEGRAM_NOT_CONFIGURED'});}
+  const key=env['TELEGRAM_'+project.replaceAll('-','_').toUpperCase()+'_INGEST_KEY'];
+  if(typeof key!=='string'||key.length<32||key.length>256)return reply(503,{error:'INGEST_NOT_CONFIGURED'});
+  const received=request.headers.get('x-notify-auth')||'';
+  if(received.length>256||!equalSecret(key,received))return reply(401,{error:'UNAUTHORIZED'});
+  if(env.TELEGRAM_DISPATCH_ENABLED!=='true'||policy?.enabled!==true)return reply(503,{error:'CHANNEL_DISABLED'});
+  const secret=policy.botTokenSecret,prefixes=policy.callbackPrefixes;
+  if(typeof secret!=='string'||!/^TELEGRAM_[A-Z0-9_]{1,60}$/.test(secret)||!Array.isArray(prefixes)||!prefixes.length||prefixes.length>32||
+    !prefixes.every(p=>typeof p==='string'&&/^[a-zA-Z0-9_:-]{1,48}$/.test(p))||!env.NOTIFY_DB)
+    return reply(503,{error:'TELEGRAM_NOT_CONFIGURED'});
+  const botToken=env[secret];
+  if(typeof botToken!=='string'||!/^\d{4,}:[a-zA-Z0-9_-]{15,}$/.test(botToken))return reply(503,{error:'TELEGRAM_NOT_CONFIGURED'});
+  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return reply(415,{error:'JSON_REQUIRED'});
+  let event:ReturnType<typeof parseEvent>;
+  try{event=parseEvent(await limitedJson(request,16384),project,prefixes,now);}
+  catch(error){return reply(error instanceof Error&&error.message==='BODY_TOO_LARGE'?413:400,{error:'INVALID_TELEGRAM_EVENT'});}
+  const db=env.NOTIFY_DB;
+  let token:string;
+  const accepted=(messageId:string)=>reply(202,{accepted:true,project,channel:'telegram',eventId:event.id,messageId});
+  try{
+    const fingerprintKey=await crypto.subtle.importKey('raw',encoder.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const digest=new Uint8Array(await crypto.subtle.sign('HMAC',fingerprintKey,encoder.encode(JSON.stringify({event,botId:botToken.split(':')[0]}))));
+    const hash=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+    const receipt=await claim(db,project,event.id,hash,Date.parse(event.expiresAt));
+    if(receipt.state==='accepted')return accepted(receipt.messageId);
+    if(receipt.state!=='claimed')return reply(503,{error:'TELEGRAM_DELIVERY_UNRESOLVED'});
+    token=receipt.token;
+  }catch(error){return reply(error instanceof Error&&error.message==='EVENT_ID_REUSED'?409:503,{error:'TELEGRAM_RECEIPT_UNAVAILABLE'});}
+  const result=await new TelegramAdapter({token:botToken,chatId:event.recipient},http).sendInteractive(event.message.text,event.message.buttons);
+  try{await finish(db,project,event.id,token,result.accepted?'accepted':result.safeToRetry?'retry':'uncertain',result.accepted?result.messageId:null);}
+  catch{return reply(503,{error:'TELEGRAM_RECEIPT_UNAVAILABLE'});}
+  return result.accepted?accepted(result.messageId):reply(result.safeToRetry?429:503,{error:result.safeToRetry?'TELEGRAM_RATE_LIMITED':'TELEGRAM_DELIVERY_UNRESOLVED'});
+}

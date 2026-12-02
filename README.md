@@ -60,6 +60,7 @@ This repo now includes a mobile-first **Telegram Mini App** for the **existing X
 
 Product dispatch routes (scoped key per project and channel, idempotent on the event `id`):
 
+- `POST /v1/dispatch/{project}/telegram`: opt-in private callback-button delivery using the existing product bot ([contract](docs/telegram-interactive-dispatch.md))
 - `POST /v1/dispatch/{project}/email`: transactional email through the configured SMTP relay
 - `POST /v1/dispatch/{project}/whatsapp-direct`: one WhatsApp text to an E.164 number through WAHA, rate limited per project and per recipient ([contract](docs/whatsapp-direct-dispatch.md))
 - `POST /v1/dispatch/xeption/whatsapp`: staff group routing along approved D1 routes
@@ -102,4 +103,4 @@ Xeption already has Telegram sending, persistent `admin_notifications`, per-chan
 
 ## Status
 
-AppFactory project: provisioned. Mini App interface: deployed in Cloudflare staging. Xeption notification sending remains in the original Supabase relay. Reusable core contracts, tenants and optional Telegram/WAHA transport adapters are available **as library code only**, with no additional sender switched on. The ERP ↔ Telegram account-linking flow is a separate, ongoing change. The staging write flag remains disabled; this repository does not attempt to deploy SQL or bot credentials.
+AppFactory project: provisioned. Mini App interface: deployed in Cloudflare staging. Xeption notification sending remains in the original Supabase relay. Reusable core contracts, tenants and optional Telegram/WAHA transport adapters are available **as library code only**, with no additional sender switched on by default; interactive Telegram dispatch requires a coordinated opt-in. The ERP ↔ Telegram account-linking flow is a separate, ongoing change. The staging write flag remains disabled; this repository does not attempt to deploy SQL or bot credentials.

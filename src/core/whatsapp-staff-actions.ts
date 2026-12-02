@@ -216,7 +216,7 @@ async function approvedProjects(db:NotifyDatabase,session:string,groupId:string)
 }
 
 /** Alert (receipt) or follow-up line the gesture quotes, in this very group. */
-export async function correlate(db:NotifyDatabase,session:string,groupId:string,key:string)
+export async function correlate(db:NotifyDatabase,session:string,groupId:string,key:string,now=Date.now())
   :Promise<{project:string;eventId:string}|null>{
   const receipt=await db.prepare(`SELECT project,event_id AS eventId FROM notify_whatsapp_receipts
     WHERE session=?1 AND provider_message_id=?2 AND group_id=?3 AND state='accepted' LIMIT 1`)
@@ -225,7 +225,7 @@ export async function correlate(db:NotifyDatabase,session:string,groupId:string,
   try{
     return await db.prepare(`SELECT project,event_id AS eventId FROM notify_whatsapp_action_messages
       WHERE session=?1 AND provider_message_id=?2 AND group_id=?3 AND expires_at_ms>?4 LIMIT 1`)
-      .bind(session,key,groupId,Date.now()).first<{project:string;eventId:string}>();
+      .bind(session,key,groupId,now).first<{project:string;eventId:string}>();
   }catch{return null;} // Migration 0007 not applied yet: follow-ups are simply not correlated.
 }
 
@@ -382,7 +382,7 @@ export async function handleStaffAction(data:unknown,env:StaffActionEnv,
     }
     if(!gesture.quotedKey)continue;
     if(gesture.kind==='text'&&!config.replyPattern.test(gesture.value))continue; // Free text never leaves Notify.
-    const match=await correlate(db,gesture.session,gesture.groupId,gesture.quotedKey);
+    const match=await correlate(db,gesture.session,gesture.groupId,gesture.quotedKey,now);
     if(!match||match.project!==config.project)continue;
     targets.push({config,gesture:gesture.kind==='reaction'?'reaction':'reply',eventId:match.eventId,
       quoted:{key:gesture.quotedKey,...match}});
