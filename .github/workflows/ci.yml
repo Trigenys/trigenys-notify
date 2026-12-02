@@ -97,6 +97,7 @@ jobs:
         run: |
           npm run typecheck
           npm run bundle:check
+          npx --no-install wrangler deploy --config wrangler.async-staging.jsonc --dry-run --outdir .wrangler-async-dry-run
       - name: Retain checked Notify Worker bundle
         uses: actions/upload-artifact@v6
         with:

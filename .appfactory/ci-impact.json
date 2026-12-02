@@ -56,7 +56,8 @@
         "backend/package-lock.json",
         "backend/tsconfig.json",
         "backend/wrangler.production.jsonc",
-        "backend/scripts/routing-smoke.mjs"
+        "backend/scripts/routing-smoke.mjs",
+        "backend/wrangler.async-staging.jsonc"
       ]
     },
     "queues": {
@@ -71,7 +72,8 @@
         "backend/package-lock.json",
         "backend/tsconfig.json",
         "backend/wrangler.production.jsonc",
-        "backend/scripts/async-queue-smoke.mjs"
+        "backend/scripts/async-queue-smoke.mjs",
+        "backend/wrangler.async-staging.jsonc"
       ]
     },
     "all": {}

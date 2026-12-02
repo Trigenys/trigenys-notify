@@ -1,0 +1,68 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trigenys-notify-async-staging",
+  "account_id": "28007ba3301ed34cfeb04c2a19b68e9f",
+  "main": "src/async-staging.ts",
+  "compatibility_date": "2026-10-20",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "NOTIFY_DB",
+      "database_name": "trigenys-notify-async-staging",
+      "database_id": "6b9f0fb8-84fd-4d6f-b7fe-0a1b264b54ad",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "NOTIFY_ASYNC_CRITICAL",
+        "queue": "notify-async-critical-staging"
+      },
+      {
+        "binding": "NOTIFY_ASYNC_TRANSACTIONAL",
+        "queue": "notify-async-transactional-staging"
+      },
+      {
+        "binding": "NOTIFY_ASYNC_BULK",
+        "queue": "notify-async-bulk-staging"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "notify-async-critical-staging",
+        "max_batch_size": 5,
+        "max_batch_timeout": 1,
+        "max_concurrency": 2,
+        "max_retries": 3,
+        "dead_letter_queue": "notify-async-critical-staging-dlq"
+      },
+      {
+        "queue": "notify-async-transactional-staging",
+        "max_batch_size": 5,
+        "max_batch_timeout": 2,
+        "max_concurrency": 2,
+        "max_retries": 3,
+        "dead_letter_queue": "notify-async-transactional-staging-dlq"
+      },
+      {
+        "queue": "notify-async-bulk-staging",
+        "max_batch_size": 5,
+        "max_batch_timeout": 5,
+        "max_concurrency": 1,
+        "max_retries": 3,
+        "dead_letter_queue": "notify-async-bulk-staging-dlq"
+      }
+    ]
+  },
+  "vars": {
+    "NOTIFY_ASYNC_STAGING_ENABLED": "false"
+  }
+}
