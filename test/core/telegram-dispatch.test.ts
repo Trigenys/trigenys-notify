@@ -92,3 +92,17 @@ test('invalid limit configuration cannot contact Telegram',async()=>{
     assert.equal((await dispatchTelegram(req(),invalid,http,now)).status,503);assert.equal(calls,0);
   }finally{close();}
 });
+
+test('explicit tenant credential reuse has no fallback and cannot select another tenant secret',async()=>{
+  const {db,close}=routingDb('0009');try{
+    const policy=(ingestKeySecret:string)=>JSON.stringify({xeption:{enabled:true,botTokenSecret:'TELEGRAM_BOT_TOKEN',ingestKeySecret,callbackPrefixes:['nav:lpb_attach','nav:lpb_reject']}});
+    const sharedKey='S'.repeat(48);
+    const shared={...env(db),XEPTION_NOTIFY_INGEST_KEY:sharedKey,TELEGRAM_PROJECTS_JSON:policy('XEPTION_NOTIFY_INGEST_KEY')};
+    let calls=0;const http=(async()=>{calls++;return ok();}) as typeof fetch;
+    assert.equal((await dispatchTelegram(req(),shared,http,now)).status,401);
+    assert.equal((await dispatchTelegram(req(event,sharedKey),{...shared,XEPTION_NOTIFY_INGEST_KEY:undefined},http,now)).status,503);
+    assert.equal((await dispatchTelegram(req(event,sharedKey),{...shared,OTHER_NOTIFY_INGEST_KEY:sharedKey,TELEGRAM_PROJECTS_JSON:policy('OTHER_NOTIFY_INGEST_KEY')},http,now)).status,503);
+    assert.equal(calls,0);
+    assert.equal((await dispatchTelegram(req(event,sharedKey),shared,http,now)).status,202);assert.equal(calls,1);
+  }finally{close();}
+});
