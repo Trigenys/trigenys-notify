@@ -109,7 +109,8 @@ export async function executeAsyncTelegram(claim:DeliveryClaim,env:AsyncTelegram
   if(result.status===429){
     const seconds=Number(result.headers.get('retry-after')||'60');
     const delay=Number.isSafeInteger(seconds)&&seconds>0?Math.min(86400000,Math.max(60000,seconds*1000)):60000;
-    return {kind:'retry',delayMs:Math.min(86400000,delay+Math.floor(Math.random()*10000))};
+    const body=await result.json().catch(()=>null) as {error?:string}|null;
+    return {kind:body?.error==='RATE_LIMITED'?'defer':'retry',delayMs:Math.min(86400000,delay+Math.floor(Math.random()*10000))};
   }
   if(result.status===409||result.status===400||result.status===401)return {kind:'dead'};
   // A 503 may follow provider acceptance or a receipt write failure; do not resend blindly.

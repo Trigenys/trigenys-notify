@@ -1,8 +1,9 @@
+import {reserveTransport,releaseTransport,type TransportBudgetEnv} from './transport-budget.js';
 import {parseEmailEvent,plainObject,type EmailSender,type SmtpSettings} from './email-contracts.js';
 import {claimEmail,finishEmail} from './email-receipts.js';
 import type {NotifyDatabase} from './group-routing.js';
 
-export interface EmailEnv {
+export interface EmailEnv extends TransportBudgetEnv {
   [key:string]:unknown;
   EMAIL_DISPATCH_ENABLED?:string; EMAIL_PROJECTS_JSON?:string;
   SMTP_HOST?:string; SMTP_PORT?:string; SMTP_USER?:string; SMTP_PASSWORD?:string; SMTP_PASSWORD_SECRET?:string;
@@ -58,11 +59,22 @@ export async function dispatchEmail(request:Request,env:EmailEnv,sender:EmailSen
   try{event=parseEmailEvent(await limitedJson(request),project,now);}
   catch(error){return reply(error instanceof Error&&error.message==='BODY_TOO_LARGE'?413:400,{error:'INVALID_EMAIL_EVENT'});}
   const db=env.NOTIFY_DB;let token:string;
+  let reservation:string|null=null;
+  try{
   try{
     // A keyed fingerprint also protects low-entropy OTP content from offline guessing in a leaked ledger.
     const fingerprintKey=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
     const digest=new Uint8Array(await crypto.subtle.sign('HMAC',fingerprintKey,new TextEncoder().encode(JSON.stringify({event,from}))));
     const hash=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+    if(env.NOTIFY_TRANSPORT_BUDGET_ENABLED==='true'){
+      const saved=await db.prepare('SELECT state,payload_hash FROM notify_email_deliveries WHERE project=?1 AND event_id=?2')
+        .bind(project,event.id).first<{state:string;payload_hash:string}>();
+      if(saved&&saved.payload_hash!==hash)return reply(409,{error:'EVENT_ID_REUSED'});
+      if(saved?.state==='accepted')return reply(202,{accepted:true,project,channel:'email',eventId:event.id});
+      const reserved=await reserveTransport(db,env,'smtp',project,now);
+      if(!reserved.allowed)return new Response(JSON.stringify({error:'PROVIDER_RATE_LIMITED'}),{status:429,headers:{'content-type':'application/json','cache-control':'no-store','retry-after':'60'}});
+      reservation=reserved.id;
+    }
     const claim=await claimEmail(db,project,event.id,hash,Date.parse(event.expiresAt));
     if(claim.state==='accepted')return reply(202,{accepted:true,project,channel:'email',eventId:event.id});
     if(claim.state!=='claimed')return reply(503,{error:'EMAIL_DELIVERY_UNRESOLVED'});
@@ -78,4 +90,5 @@ export async function dispatchEmail(request:Request,env:EmailEnv,sender:EmailSen
   catch{return reply(503,{error:'EMAIL_RECEIPT_UNAVAILABLE'});}
   return result.accepted?reply(202,{accepted:true,project,channel:'email',eventId:event.id})
     :reply(503,{error:result.safeToRetry?'SMTP_REJECTED':'EMAIL_DELIVERY_UNRESOLVED'});
+  }finally{await releaseTransport(db,reservation);}
 }

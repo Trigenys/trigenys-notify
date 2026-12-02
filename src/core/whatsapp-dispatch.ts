@@ -1,3 +1,4 @@
+import {reserveTransport,releaseTransport,type TransportBudgetEnv} from './transport-budget.js';
 /**
  * Generic product-to-group WhatsApp dispatch: POST /v1/dispatch/{project}/whatsapp.
  *
@@ -13,7 +14,7 @@ import type {NotifyDatabase,ProjectGroup} from './group-routing.js';
 import {deliveryPlan,claimRecipient,finishRecipient} from './whatsapp-receipts.js';
 import {parseWhatsAppEvent,parseWhatsAppPolicy,renderWhatsAppText,type WhatsAppProjectPolicy} from './whatsapp-contracts.js';
 
-export interface WhatsAppEnv {
+export interface WhatsAppEnv extends TransportBudgetEnv {
   [key:string]:unknown;
   WAHA_DISPATCH_ENABLED?:string; WHATSAPP_PROJECTS_JSON?:string;
   WAHA_BASE_URL?:string; WAHA_API_KEY?:string; WAHA_SESSION?:string;
@@ -80,7 +81,16 @@ export async function dispatchWhatsApp(request:Request,env:WhatsAppEnv,fetchImpl
     // Invalid provider settings fail before a claim, so no lease is left behind.
     try{adapter=new WahaAdapter({baseUrl,apiKey,session:recipient.session,groupChatId:recipient.groupId},fetchImpl);}
     catch{failed++;retryable=true;errorCode='WHATSAPP_NOT_CONFIGURED';return;}
+    let reservation:string|null=null;
     try{
+      if(env.NOTIFY_TRANSPORT_BUDGET_ENABLED==='true'){
+        const saved=await db.prepare('SELECT state FROM notify_whatsapp_receipts WHERE project=?1 AND event_id=?2 AND session=?3 AND group_id=?4')
+          .bind(project,event.id,recipient.session,recipient.groupId).first<{state:string}>();
+        if(saved?.state==='accepted'){accepted++;return;}
+        const reserved=await reserveTransport(db,env,'waha',project,now);
+        if(!reserved.allowed){failed++;retryable=true;errorCode='PROVIDER_RATE_LIMITED';return;}
+        reservation=reserved.id;
+      }
       const claim=await claimRecipient(db,project,event.id,recipient);
       if(claim.state==='accepted'){accepted++;return;}
       if(claim.state==='busy'){failed++;retryable=true;errorCode='DELIVERY_IN_PROGRESS';return;}
@@ -89,6 +99,7 @@ export async function dispatchWhatsApp(request:Request,env:WhatsAppEnv,fetchImpl
       if(result.accepted)accepted++;
       else{failed++;retryable||=result.retryable;errorCode=result.code;}
     }catch{failed++;retryable=true;errorCode='DELIVERY_REGISTRY_UNAVAILABLE';}
+    finally{await releaseTransport(db,reservation);}
   };
   for(let i=0;i<plan.length;i+=4)await Promise.all(plan.slice(i,i+4).map(deliver));
   if(failed)return reply(retryable?503:502,{error:errorCode});

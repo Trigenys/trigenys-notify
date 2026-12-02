@@ -157,3 +157,13 @@ test('errors never echo keys, group ids, provider bodies or message content',asy
   const row=data.sqlite.prepare('SELECT payload_hash FROM notify_whatsapp_events').get() as {payload_hash:string};
   assert.match(row.payload_hash,/^[a-f0-9]{64}$/);
 });
+
+test('group sends respect shared WAHA budget and accepted replay bypasses reservation',async t=>{
+  const d=routingDb('0015');t.after(d.close);const p=provider();
+  const env=settings(d.db,{NOTIFY_TRANSPORT_BUDGET_ENABLED:'true',NOTIFY_TRANSPORT_BUDGET_JSON:JSON.stringify({waha:{perMinute:1,perHour:2,maxInFlight:1}})});
+  assert.equal((await dispatchWhatsApp(request(),env,p.http,now)).status,202);
+  assert.equal((await dispatchWhatsApp(request(),env,p.http,now)).status,202);
+  assert.deepEqual(await status(await dispatchWhatsApp(request(event({id:'c'.repeat(64)})),env,p.http,now)),[503,'PROVIDER_RATE_LIMITED']);
+  assert.equal(p.sends.length,1);
+  assert.equal(d.sqlite.prepare('SELECT count(*) AS n FROM notify_whatsapp_receipts').get()?.n,1);
+});

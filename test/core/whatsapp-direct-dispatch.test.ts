@@ -195,3 +195,13 @@ test('envelope validation refuses bad recipients, stale events, long or unsafe c
   assert.deepEqual(await status(await dispatchWhatsAppDirect(request(event({id:other},{text:'z'.repeat(2900),link:'https://sign.example.com/'+'a'.repeat(1000)})),env,p.http,now)),[400,'INVALID_WHATSAPP_EVENT']);
   assert.equal(p.sends.length,1);
 });
+
+test('direct WhatsApp respects shared WAHA budget without consuming a refused receipt',async t=>{
+  const d=routingDb('0015');t.after(d.close);const p=provider();captureLogs(t);
+  const env=settings(d.db,{NOTIFY_TRANSPORT_BUDGET_ENABLED:'true',NOTIFY_TRANSPORT_BUDGET_JSON:JSON.stringify({waha:{perMinute:1,perHour:2,maxInFlight:1}})});
+  assert.equal((await dispatchWhatsAppDirect(request(),env,p.http,now)).status,202);
+  assert.equal((await dispatchWhatsAppDirect(request(),env,p.http,now)).status,202);
+  assert.deepEqual(await status(await dispatchWhatsAppDirect(request(event({id:other,recipient:issuer})),env,p.http,now)),[429,'PROVIDER_RATE_LIMITED']);
+  assert.equal(p.sends.length,1);
+  assert.equal(d.sqlite.prepare('SELECT count(*) AS n FROM notify_whatsapp_direct_deliveries').get()?.n,1);
+});
