@@ -61,3 +61,13 @@ test('bulk has a single active claim across all projects',async()=>{
     assert.equal(claims.filter(Boolean).length,1);
   }finally{close();}
 });
+
+test('noncritical admission cannot consume the reserved critical project capacity',async()=>{
+  const {db,close}=routingDb('0016');try{
+    const limits={perProject:4,perPriority:10,criticalReserve:1};
+    for(let i=1;i<=3;i++)await persistJob(db,job('alpha',i,'bulk'),now,limits);
+    await assert.rejects(persistJob(db,job('alpha',4,'transactional'),now,limits),/ASYNC_CAPACITY_EXCEEDED/);
+    assert.equal((await persistJob(db,job('alpha',5,'critical'),now,limits)).created,true);
+    await assert.rejects(persistJob(db,job('alpha',6,'critical'),now,limits),/ASYNC_CAPACITY_EXCEEDED/);
+  }finally{close();}
+});

@@ -76,3 +76,34 @@ test('database outage retries the broker message without invoking provider',asyn
   await consumeAsyncBatch(badDb,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[m.msg]},async()=>{calls++;return {kind:'accepted'};},()=>now);
   assert.deepEqual(m.actions,['retry:60']);assert.equal(calls,0);
 });
+
+test('contention retries promptly, retains the durable row, and spends no delivery attempt',async()=>{
+  const {db,sqlite,close}=routingDb('0016');try{
+    const {claimDelivery,finishDelivery}=await import('../../src/core/async-outbox.js');
+    const first={...base,priority:'critical' as const},second={...first,eventId:'b'.repeat(64)};
+    await put(db,first);await put(db,second);
+    const hold=await claimDelivery(db,first,now);assert.ok(hold);
+    sqlite.prepare("UPDATE notify_async_jobs SET publish_after_ms=? WHERE event_id=?").run(now+300000,second.eventId);
+    const blocked=message(second);let calls=0;
+    const exec=async()=>{calls++;return {kind:'accepted' as const};};
+    await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.critical,messages:[blocked.msg]},exec,()=>now);
+    assert.deepEqual(blocked.actions,['retry:2']);assert.equal(calls,0);
+    const row=sqlite.prepare('SELECT state,attempts,publish_after_ms FROM notify_async_jobs WHERE event_id=?').get(second.eventId);
+    assert.deepEqual({...row},{state:'pending',attempts:0,publish_after_ms:now+5000});
+    await finishDelivery(db,hold,{kind:'accepted'},now+1000);
+    const retry=message(second);
+    await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.critical,messages:[retry.msg]},exec,()=>now+2000);
+    assert.deepEqual(retry.actions,['ack']);assert.equal(calls,1);
+  }finally{close();}
+});
+test('live topology does not consume staging queues',async()=>{
+  const {db,close}=routingDb('0016');try{
+    const {PRODUCTION_QUEUE_NAMES}=await import('../../src/core/async-queue-transport.js');
+    await put(db);const wrong=message(base),right=message(base);let calls=0;
+    const exec=async()=>{calls++;return {kind:'accepted' as const};};
+    await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[wrong.msg]},exec,()=>now,PRODUCTION_QUEUE_NAMES);
+    assert.deepEqual(wrong.actions,['retry:60']);assert.equal(calls,0);
+    await consumeAsyncBatch(db,{queue:PRODUCTION_QUEUE_NAMES.transactional,messages:[right.msg]},exec,()=>now,PRODUCTION_QUEUE_NAMES);
+    assert.deepEqual(right.actions,['ack']);assert.equal(calls,1);
+  }finally{close();}
+});

@@ -68,10 +68,10 @@ test('crash after claim: expired lease becomes uncertain and cannot resend',asyn
 test('admission overload: project cap remains atomic and other projects can enter',async()=>{
   const {db,sqlite,close}=routingDb('0012');try{
     const results=await Promise.allSettled(Array.from({length:150},(_,i)=>persistJob(db,job('noisy',i+1,'bulk'),epoch)));
-    assert.equal(results.filter(r=>r.status==='fulfilled').length,100);
-    assert.equal(results.filter(r=>r.status==='rejected'&&String(r.reason).includes('ASYNC_CAPACITY_EXCEEDED')).length,50);
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,90);
+    assert.equal(results.filter(r=>r.status==='rejected'&&String(r.reason).includes('ASYNC_CAPACITY_EXCEEDED')).length,60);
     await persistJob(db,job('quiet',151,'bulk'),epoch);
     await persistJob(db,job('quiet',152,'critical'),epoch);
-    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE state='pending'").get()?.n,102);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE state='pending'").get()?.n,92);
   }finally{close();}
 });

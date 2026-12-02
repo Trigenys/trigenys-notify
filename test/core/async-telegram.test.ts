@@ -65,3 +65,18 @@ test('queue outage preserves accepted job; changed bot or credential cannot send
     assert.equal(calls,1);
   }finally{close();}
 });
+
+test('rollback intake pause denies new v2 POSTs while existing status and execution remain available',async()=>{
+  const {db,sqlite,close}=routingDb('0016');try{
+    const e=env(db);
+    assert.equal((await dispatchAsyncTelegram(post(),e,now)).status,202);
+    const paused={...e,NOTIFY_ASYNC_INTAKE_PAUSED:'true'};
+    assert.equal((await dispatchAsyncTelegram(post({...event,id:'b'.repeat(64)}),paused,now)).status,503);
+    assert.equal((await dispatchAsyncTelegram(get(),paused,now)).status,200);
+    assert.equal(sqlite.prepare('SELECT count(*) AS n FROM notify_async_jobs').get()?.n,1);
+    const claim=await claimDelivery(db,ref,now);assert.ok(claim);let calls=0;
+    const http=(async()=>{calls++;return Response.json({ok:true,result:{message_id:42}});}) as typeof fetch;
+    const outcome=await executeAsyncTelegram(claim,paused,http,now);assert.equal(outcome.kind,'accepted');
+    assert.equal(await finishDelivery(db,claim,outcome,now),'accepted');assert.equal(calls,1);
+  }finally{close();}
+});
