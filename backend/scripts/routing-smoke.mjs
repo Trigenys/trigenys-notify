@@ -1,3 +1,4 @@
+import {migrationStatements} from './migration-statements.mjs';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {readFile,readdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -34,8 +35,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({
 try{
   const db=await mf.getD1Database('NOTIFY_DB');
   for(const file of (await readdir('migrations')).filter(f=>f.endsWith('.sql')).sort()){
-    const statements=(await readFile('migrations/'+file,'utf8')).replace(/--[^\n]*/g,'')
-      .split(';').map(s=>s.trim()).filter(Boolean);
+    const statements=migrationStatements(await readFile('migrations/'+file,'utf8'));
     await db.batch(statements.map(s=>db.prepare(s)));
   }
   const health=await (await mf.dispatchFetch('http://localhost/health')).json();
