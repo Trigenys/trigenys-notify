@@ -1,3 +1,4 @@
+import {hasResolvedAsyncFence} from './async-dedup-archive.js';
 import {TelegramAdapter,type TelegramCallbackButton} from './channels.js';
 import {equalSecret,limitedJson} from './email-dispatch.js';
 import {plainObject} from './email-contracts.js';
@@ -199,6 +200,9 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
     if(saved&&saved.payload_hash!==hash)return reply(409,{error:'EVENT_ID_REUSED'});
     if(saved?.state==='accepted'&&saved.provider_message_id)return accepted(saved.provider_message_id);
     if(saved&&(saved.state!=='retry'||saved.attempts>=3))return reply(503,{error:'TELEGRAM_DELIVERY_UNRESOLVED'});
+    // Old async events cannot be reintroduced with refreshed timestamps after
+    // synchronous receipt cleanup. The accepted receipt above still wins.
+    if(await hasResolvedAsyncFence(db,project,'telegram',event.id))return reply(409,{error:'EVENT_ID_REUSED'});
     const recipientDigest=new Uint8Array(await crypto.subtle.sign('HMAC',fingerprintKey,encoder.encode('telegram:recipient:'+event.recipient)));
     const recipientHash=Array.from(recipientDigest,b=>b.toString(16).padStart(2,'0')).join('');
     budget=await sharedBudget(env,botToken,event.recipient);
