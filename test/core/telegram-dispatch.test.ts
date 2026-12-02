@@ -106,3 +106,16 @@ test('explicit tenant credential reuse has no fallback and cannot select another
     assert.equal((await dispatchTelegram(req(event,sharedKey),shared,http,now)).status,202);assert.equal(calls,1);
   }finally{close();}
 });
+
+test('Telegram refuses redirects without leaking the bot token or retrying',async()=>{
+  const {db,close}=routingDb('0009');try{
+    let calls=0;
+    const http=(async(_input:RequestInfo|URL,init?:RequestInit)=>{
+      calls++;assert.equal(init?.redirect,'manual');
+      return new Response(null,{status:307,headers:{location:'https://untrusted.example/'}});
+    }) as typeof fetch;
+    assert.equal((await dispatchTelegram(req(),env(db),http,now)).status,503);
+    assert.equal((await dispatchTelegram(req(),env(db),http,now)).status,503);
+    assert.equal(calls,1);
+  }finally{close();}
+});
