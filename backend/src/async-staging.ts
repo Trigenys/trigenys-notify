@@ -1,3 +1,4 @@
+import {logAsyncHealth} from '../../src/core/async-observability.js';
 import {consumeAsyncBatch,pumpAsyncOutbox,type QueueBindings} from '../../src/core/async-queue-transport.js';
 import type {NotifyDatabase} from '../../src/core/group-routing.js';
 import type {DeliveryClaim,DeliveryOutcome} from '../../src/core/async-outbox.js';
@@ -19,11 +20,16 @@ export default {
   fetch():Response{return new Response('Not found',{status:404});},
   async queue(batch:MessageBatch<unknown>,env:Env):Promise<void>{
     if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true'){batch.retryAll({delaySeconds:60});return;}
-    await consumeAsyncBatch(env.NOTIFY_DB,batch,executeSynthetic);
+    const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,executeSynthetic);
+    console.info('notify.async_batch',stats);
   },
   async scheduled(_event:ScheduledController,env:Env):Promise<void>{
     if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true')return;
-    await pumpAsyncOutbox(env.NOTIFY_DB,{critical:env.NOTIFY_ASYNC_CRITICAL,
-      transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK});
+    try{
+      const stats=await pumpAsyncOutbox(env.NOTIFY_DB,{critical:env.NOTIFY_ASYNC_CRITICAL,
+        transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK});
+      console.info('notify.async_pump',stats);
+    }catch{console.warn('notify.async_pump_unavailable');}
+    await logAsyncHealth(env.NOTIFY_DB);
   }
 } satisfies ExportedHandler<Env>;
