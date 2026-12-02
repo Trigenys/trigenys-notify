@@ -31,6 +31,8 @@
     ]
   },
   "vars": {
+    "TELEGRAM_DISPATCH_ENABLED": "false",
+    "TELEGRAM_PROJECTS_JSON": "{\"xeption\":{\"enabled\":true,\"botTokenSecret\":\"TELEGRAM_BOT_TOKEN\",\"callbackPrefixes\":[\"nav:lpb_attach\",\"nav:lpb_reject\"],\"limits\":{\"perHour\":60,\"perRecipientPerHour\":10}}}",
     "ATELIER_META_DISPATCH_ENABLED": "false",
     "META_CLOUD_API_VERSION": "v26.0",
     "META_CLOUD_PHONE_NUMBER_ID": "1399855533206957",
