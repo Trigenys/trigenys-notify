@@ -1,3 +1,4 @@
+import {reserveTransport,releaseTransport,type TransportBudgetEnv} from './transport-budget.js';
 /**
  * Trigenys Notify: central provider-owned WhatsApp dispatch.
  *
@@ -15,7 +16,7 @@ import {resolveProjectGroups,projectHasCandidates,syncWahaGroups,type NotifyData
 import {restrictToEventGroups} from './event-groups.js';
 import {deliveryPlan,claimRecipient,finishRecipient} from './whatsapp-receipts.js';
 
-export interface DispatchEnv {
+export interface DispatchEnv extends TransportBudgetEnv {
   WAHA_DISPATCH_ENABLED?:string;
   XEPTION_NOTIFY_INGEST_KEY?:string;
   WAHA_BASE_URL?:string;
@@ -138,7 +139,17 @@ export async function dispatchXeptionWhatsApp(
     // Recheck authorization on every retry; old alerts never acquire new groups.
     if(!allowed.has(JSON.stringify([recipient.session,recipient.groupId])))return;
     let token:string|undefined;
+    let reservation:string|null=null;
     try{
+      if(env.NOTIFY_TRANSPORT_BUDGET_ENABLED==='true'){
+        if(!db)throw Error('TRANSPORT_BUDGET_UNAVAILABLE');
+        const saved=await db.prepare('SELECT state FROM notify_whatsapp_receipts WHERE project=?1 AND event_id=?2 AND session=?3 AND group_id=?4')
+          .bind('xeption',message.eventId,recipient.session,recipient.groupId).first<{state:string}>();
+        if(saved?.state==='accepted'){accepted++;return;}
+        const reserved=await reserveTransport(db,env,'waha','xeption');
+        if(!reserved.allowed){failed++;retryable=true;errorCode='PROVIDER_RATE_LIMITED';return;}
+        reservation=reserved.id;
+      }
       if(db){
         const claim=await claimRecipient(db,'xeption',message.eventId,recipient);
         if(claim.state==='accepted'){accepted++;return;}
@@ -151,6 +162,7 @@ export async function dispatchXeptionWhatsApp(
       if(result.accepted)accepted++;
       else{failed++;retryable||=result.retryable;errorCode=result.code;}
     }catch{failed++;retryable=true;errorCode='DELIVERY_REGISTRY_UNAVAILABLE';}
+    finally{await releaseTransport(db,reservation);}
   };
   // Bound provider concurrency and isolate failures per destination.
   for(let i=0;i<plan.length;i+=4)await Promise.all(plan.slice(i,i+4).map(deliver));
