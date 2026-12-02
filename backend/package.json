@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "npm run typecheck && npm run test:smtp && npm run bundle:check && node scripts/routing-smoke.mjs",
+    "check": "npm run typecheck && npm run test:smtp && npm run bundle:check && node scripts/routing-smoke.mjs && npm run test:async-queues",
     "test:smtp": "node --experimental-strip-types --test test/*.test.mjs",
     "routing:provision": "node scripts/prepare-routing.mjs",
     "typecheck": "tsc --noEmit",
     "bundle:check": "wrangler deploy --config wrangler.production.jsonc --dry-run --outdir .wrangler-dry-run",
-    "dev": "wrangler dev --config wrangler.production.jsonc"
+    "dev": "wrangler dev --config wrangler.production.jsonc",
+    "test:async-queues": "node scripts/async-queue-smoke.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261021.1",
