@@ -1,3 +1,4 @@
+import {archivedJob} from './async-dedup-archive.js';
 import type {NotifyDatabase} from './group-routing.js';
 
 export type AsyncChannel='email'|'telegram'|'whatsapp-direct'|'whatsapp';
@@ -64,9 +65,10 @@ export async function persistJob(db:NotifyDatabase,j:NewJob,now=Date.now(),limit
   const saved=await db.prepare(`SELECT state,payload_hash,priority,expires_at_ms FROM notify_async_jobs
     WHERE project=?1 AND channel=?2 AND event_id=?3`).bind(j.project,j.channel,j.eventId)
     .first<{state:AsyncState;payload_hash:string;priority:AsyncPriority;expires_at_ms:number}>();
-  if(!saved)throw Error('ASYNC_CAPACITY_EXCEEDED');
-  if(saved.payload_hash!==j.payloadHash||saved.priority!==j.priority||saved.expires_at_ms!==j.expiresAt)throw Error('EVENT_ID_REUSED');
-  return {created:false,state:saved.state};
+  const known=saved??await archivedJob(db,j.project,j.channel,j.eventId);
+  if(!known)throw Error('ASYNC_CAPACITY_EXCEEDED');
+  if(known.payload_hash!==j.payloadHash||known.priority!==j.priority||known.expires_at_ms!==j.expiresAt)throw Error('EVENT_ID_REUSED');
+  return {created:false,state:known.state};
 }
 type PublishedRow={project:string;channel:AsyncChannel;event_id:string;priority:AsyncPriority};
 function ref(row:PublishedRow):JobRef{return {project:row.project,channel:row.channel,eventId:row.event_id,priority:row.priority};}
