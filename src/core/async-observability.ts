@@ -1,6 +1,6 @@
 import type {NotifyDatabase} from './group-routing.js';
 import {DEFAULT_INTAKE_LIMITS,type AsyncPriority} from './async-outbox.js';
-import {ASYNC_PRIORITIES} from './async-queue-transport.js';
+import {ASYNC_PRIORITIES,type QueueBindings} from './async-queue-transport.js';
 
 export const HEALTH_THRESHOLDS_MS:Readonly<Record<AsyncPriority,number>>={critical:30_000,transactional:120_000,bulk:600_000};
 export const HEALTH_WINDOW_MS=300_000;
@@ -63,4 +63,31 @@ export async function logAsyncHealth(db:NotifyDatabase,now=Date.now(),logger:Pic
     logger.warn('notify.async_health_unavailable',{observedAt:now});
     return null;
   }
+}
+
+/** Real broker telemetry using existing producer bindings, independent of D1.
+ * Missing metrics or oldest age are unknown, never zero backlog. DLQs are
+ * checked by the read-only operator command, not bound as writable producers. */
+export async function logBrokerHealth(queues:QueueBindings,now=Date.now(),logger:Pick<Console,'info'|'warn'>=console){
+  const lanes=await Promise.all(ASYNC_PRIORITIES.map(async priority=>{
+    try{
+      const q=queues[priority];
+      if(!q.metrics)throw Error('UNAVAILABLE');
+      const m=await q.metrics();
+      if(!Number.isSafeInteger(m.backlogCount)||m.backlogCount<0||!Number.isSafeInteger(m.backlogBytes)||m.backlogBytes<0)throw Error('INVALID_METRICS');
+      const timestamp=m.oldestMessageTimestamp?.getTime();
+      const oldestAgeMs=m.backlogCount===0?0:timestamp!==undefined&&Number.isFinite(timestamp)&&timestamp>0&&timestamp<=now?now-timestamp:null;
+      return {priority,available:true as const,count:m.backlogCount,bytes:m.backlogBytes,oldestAgeMs};
+    }catch{return {priority,available:false as const};}
+  }));
+  const signals=lanes.flatMap(l=>{
+    if(!l.available)return [{priority:l.priority,code:'BROKER_METRICS_UNAVAILABLE'}];
+    if(l.oldestAgeMs===null)return [{priority:l.priority,code:'BROKER_AGE_UNKNOWN'}];
+    if(l.oldestAgeMs>=HEALTH_THRESHOLDS_MS[l.priority])return [{priority:l.priority,code:'BROKER_BACKLOG_AGE'}];
+    return [];
+  });
+  const health={observedAt:now,lanes,signals};
+  logger.info('notify.broker_health',health);
+  if(signals.length)logger.warn('notify.broker_health_signal',{observedAt:now,signals});
+  return health;
 }
