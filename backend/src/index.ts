@@ -1,3 +1,4 @@
+import {cleanupTransportAttempts} from '../../src/core/transport-budget.js';
 import {logAsyncHealth,logBrokerHealth} from '../../src/core/async-observability.js';
 import { verifyTelegramInitData, MiniAppError } from "../../src/telegram-auth.js";
 import miniappHtml from "../../web/miniapp.html";
@@ -294,6 +295,9 @@ export default {
     }));
     if(env.NOTIFY_DB)context.waitUntil(cleanupTelegramReceipts(env.NOTIFY_DB).catch(()=>{
       console.warn('notify.telegram_receipt_cleanup_unavailable');
+    }));
+    if(env.NOTIFY_DB&&env.NOTIFY_TRANSPORT_BUDGET_ENABLED==='true')context.waitUntil(cleanupTransportAttempts(env.NOTIFY_DB).catch(()=>{
+      console.warn('notify.transport_budget_cleanup_unavailable');
     }));
     // Group sync plus outage alerting on Telegram (see src/core/waha-watchdog.ts).
     context.waitUntil(runWahaWatchdog(env,event.scheduledTime).catch(()=>{
