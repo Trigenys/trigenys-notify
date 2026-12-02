@@ -101,3 +101,70 @@ try{
   await assert.rejects(db.prepare("DELETE FROM notify_async_jobs WHERE project='fixture' AND event_id=?1").bind(bad.id).run(),/PROTECTED_ASYNC_JOB/);
   console.log('Async broker + D1 smoke passed: authenticated intake, queue consumption, callbacks, duplicate suppression and ambiguous outcome; zero real sends.');
 }finally{await mf.dispose();}
+
+
+// Exercise the exact isolated staging scheduled handler through workerd, not
+// a direct pump call. No public route, actual Cloudflare cron or provider.
+const {build}=await import('esbuild');
+const bundle=await build({entryPoints:['src/async-staging.ts'],bundle:true,
+  platform:'neutral',format:'esm',write:false});
+assert.equal(bundle.outputFiles.length,1);
+const scheduler=new Miniflare(convertV4MiniflareOptions({
+  modules:true,script:bundle.outputFiles[0].text,
+  compatibilityDate:'2026-10-20',compatibilityFlags:['nodejs_compat'],
+  d1Databases:{NOTIFY_DB:'async-scheduler-smoke'},
+  queueProducers:producers,queueConsumers:consumers,
+  bindings:{NOTIFY_ASYNC_STAGING_ENABLED:'true'},
+  outboundService:async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');}
+}));
+try{
+  const db=await scheduler.getD1Database('NOTIFY_DB');
+  for(const file of (await readdir('migrations')).filter(f=>f.endsWith('.sql')).sort()){
+    await db.batch(migrationStatements(await readFile('migrations/'+file,'utf8')).map(s=>db.prepare(s)));
+  }
+  const now=Date.now();
+  // Only synthetic data; the isolated executor intentionally ignores the
+  // contents. The SQL constraints still enforce payload lifetime.
+  const fixtures=[
+    {id:'1'.repeat(64),lane:'critical',state:'pending',expires:now+300000,attempts:0},
+    {id:'2'.repeat(64),lane:'transactional',state:'pending',expires:now+300000,attempts:0},
+    {id:'3'.repeat(64),lane:'bulk',state:'pending',expires:now+300000,attempts:0},
+    {id:'4'.repeat(64),lane:'critical',state:'pending',expires:now-1000,attempts:0},
+    {id:'5'.repeat(64),lane:'critical',state:'sending',expires:now+300000,attempts:1}
+  ];
+  for(const f of fixtures){
+    await db.prepare(`INSERT INTO notify_async_jobs
+      (project,channel,event_id,priority,payload_hash,sealed_payload,state,attempts,created_at_ms,expires_at_ms,
+       due_at_ms,publish_after_ms,delivery_token,delivery_deadline_ms,updated_at_ms)
+      VALUES ('fixture','telegram',?1,?2,?3,?4,?5,?6,?7,?8,?7,?7,?9,?10,?7)`)
+      .bind(f.id,f.lane,'a'.repeat(64),'v1.test.AAAA.AAAA',f.state,f.attempts,
+        now-10000,f.expires,f.state==='sending'?'abandoned-test-claim':null,
+        f.state==='sending'?now-1000:null).run();
+  }
+  const rows=()=>db.prepare('SELECT event_id,state,attempts,sealed_payload,delivery_token FROM notify_async_jobs ORDER BY event_id').all();
+  const before=(await rows()).results;
+  assert.equal(before.filter(x=>x.state==='pending').length,4);
+  assert.equal(before.filter(x=>x.state==='sending').length,1);
+  // No producer.send(), dispatchAsyncTelegram() or direct pump invocation.
+  const worker=await scheduler.getWorker();
+  const run=async()=>{
+    const result=await worker.scheduled({cron:'* * * * *'});
+    assert.equal(result.outcome,'ok');
+  };
+  await run();
+  const deadline=Date.now()+20000;
+  let observed;
+  do{
+    observed=(await rows()).results;
+    if(observed.every(x=>['accepted','expired','uncertain'].includes(x.state)))break;
+    await sleep(100);
+  }while(Date.now()<deadline);
+  assert.deepEqual(observed.map(x=>[x.state,x.attempts,x.sealed_payload,x.delivery_token]),[
+    ['accepted',1,null,null],['accepted',1,null,null],['accepted',1,null,null],
+    ['expired',0,null,null],['uncertain',1,null,null]
+  ]);
+  await run();
+  await sleep(1200);
+  assert.deepEqual((await rows()).results,observed,'second scheduled invocation must not replay terminal jobs');
+  console.log('Scheduled recovery smoke passed: real workerd handler, missing publications recovered in all three lanes, expired job scrubbed, stale claim fenced, repeated tick safe.');
+}finally{await scheduler.dispose();}
