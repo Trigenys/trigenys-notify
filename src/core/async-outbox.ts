@@ -8,7 +8,10 @@ export interface NewJob extends JobRef {payloadHash:string;sealedPayload:string;
 export interface DeliveryClaim extends JobRef {token:string;sealedPayload:string;attempts:number;expiresAt:number;}
 export interface IntakeLimits {perProject:number;perPriority:number;}
 export const DEFAULT_INTAKE_LIMITS:Readonly<IntakeLimits>={perProject:100,perPriority:1000};
-export interface QueueProducer {send(body:JobRef):Promise<void>;}
+export interface QueueProducer {
+  send(body:JobRef):Promise<void>;
+  metrics?():Promise<{backlogCount:number;backlogBytes:number;oldestMessageTimestamp?:Date}>;
+}
 const channels=new Set(['email','telegram','whatsapp-direct','whatsapp']);
 const priorities=new Set(['critical','transactional','bulk']);
 const MAX_ATTEMPTS=5, PUBLISH_LEASE=60000, REPUBLISH_DELAY=300000, DELIVERY_LEASE=60000;
