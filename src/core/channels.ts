@@ -98,26 +98,38 @@ export class WahaAdapter implements ChannelAdapter {
   }
 }
 export interface TelegramConfig {token:string;chatId:string;}
+export interface TelegramCallbackButton {text:string;callback_data:string;}
+export type TelegramInteractiveResult = {accepted:true;messageId:string}|{accepted:false;safeToRetry:boolean};
 export class TelegramAdapter implements ChannelAdapter {
   readonly id="telegram" as const;
   constructor(private readonly config:TelegramConfig,private readonly http:typeof fetch=fetch) {
     if(!/^\d{4,}:[a-zA-Z0-9_-]{15,}$/.test(config.token))throw new Error("TELEGRAM_TOKEN_INVALID");
     if(!/^-?\d{5,20}$/.test(config.chatId))throw new Error("TELEGRAM_CHAT_INVALID");
   }
+  private requestMessage(text:string,buttons?:TelegramCallbackButton[][]):Promise<Response> {
+    // Native workerd fetch must be detached from its receiver.
+    const http=this.http;
+    return http("https://api.telegram.org/bot"+this.config.token+"/sendMessage",{
+      method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({chat_id:this.config.chatId,text,disable_web_page_preview:true,
+        ...(buttons?{reply_markup:{inline_keyboard:buttons}}:{})}),
+      signal:AbortSignal.timeout(10000),redirect:"error"
+    });
+  }
   async send(message:SafeStaffMessage):Promise<DeliveryResult> {
+    try {return result((await this.requestMessage(renderStaffMessage(message))).status);}
+    catch {return networkError();}
+  }
+  /** Strict acknowledgement for durable interactive dispatch. No automatic network retries. */
+  async sendInteractive(text:string,buttons:TelegramCallbackButton[][]):Promise<TelegramInteractiveResult> {
     try {
-      // Do not call a native fetch stored on an object as a method in workerd.
-      const http=this.http;
-      const response=await http(
-        "https://api.telegram.org/bot"+this.config.token+"/sendMessage",{
-          method:"POST",headers:{"content-type":"application/json"},
-          body:JSON.stringify({
-            chat_id:this.config.chatId,text:renderStaffMessage(message),disable_web_page_preview:true
-          }),
-          signal:AbortSignal.timeout(10000)
-        });
-      return result(response.status);
-    } catch {return networkError();}
+      const response=await this.requestMessage(text,buttons);
+      const body=await response.json() as {ok?:boolean;error_code?:number;result?:{message_id?:number}};
+      const id=body?.result?.message_id;
+      if(response.ok&&body?.ok===true&&typeof id==="number"&&Number.isSafeInteger(id)&&id>0)
+        return {accepted:true,messageId:String(id)};
+      return {accepted:false,safeToRetry:response.status===429&&body?.ok===false&&body?.error_code===429};
+    } catch {return {accepted:false,safeToRetry:false};}
   }
 }
 /** Implement against a persistent, atomic outbox; never an in-memory queue. */
