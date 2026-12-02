@@ -23,7 +23,7 @@ test('bounded burst: 300 jobs across 10 projects, duplicate transport, one lane 
     }}])) as QueueBindings;
     const first=await pumpAsyncOutbox(db,bindings,clock,{critical:25,transactional:25,bulk:25});
     assert.equal(queue.critical.length,25);assert.equal(queue.transactional.length,25);assert.equal(queue.bulk.length,0);
-    assert.equal(first.lanes[2].failed,25);
+    assert.equal('failed' in first.lanes[2]?first.lanes[2].failed:null,25);
     assert.equal(new Set(queue.critical.slice(0,10).map(x=>x.project)).size,10);
     async function drain(){
       // One consumer per lane in this deterministic harness. Real parallel
