@@ -70,7 +70,12 @@ export function createDlqRecordReader(config:DlqConfig,token:string,http:typeof 
     new Set(Object.values(config.queues)).size!==3)throw Error('OPERATOR_BROKER_CONFIG_INVALID');
   return async(queue,messageId)=>{
     if(!allowed.includes(queue)||!/^[a-f0-9]{32}$/.test(messageId))return null;
-    const response=await http('https://api.cloudflare.com/client/v4/accounts/'+config.accountId+'/queues/'+config.queues[queue]+'/messages/peek',
+    const base='https://api.cloudflare.com/client/v4/accounts/'+config.accountId+'/queues/'+config.queues[queue];
+    const queueResponse=await http(base,{headers:{authorization:'Bearer '+token,accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(10000)});
+    if(!queueResponse.ok)throw Error('OPERATOR_BROKER_UNAVAILABLE');
+    const actual=await queueResponse.json() as {success?:boolean;result?:{queue_name?:string}};
+    if(actual.success!==true||actual.result?.queue_name!==queue)return null;
+    const response=await http(base+'/messages/peek',
       {method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json'},
         body:JSON.stringify({batch_size:10}),redirect:'manual',signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error('OPERATOR_BROKER_UNAVAILABLE');
