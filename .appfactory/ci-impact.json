@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "description": "Notify impact routing using AppFactory RAIDER classifier pinned at 5f163968455068b88c70d880d848e5cdd718cfe3",
+  "forceAll": {
+    "files": [
+      ".appfactory/ci-impact.json",
+      "scripts/ci-impact.mjs",
+      "test/ci-impact.test.mjs",
+      "package.json",
+      "package-lock.json",
+      "tsconfig.json"
+    ],
+    "prefixes": [
+      ".github/workflows/"
+    ]
+  },
+  "ignore": {
+    "files": [
+      "README.md",
+      "ROADMAP.md"
+    ],
+    "prefixes": [
+      "docs/"
+    ]
+  },
+  "gates": {
+    "core": {
+      "prefixes": [
+        "src/",
+        "test/core/",
+        "test/support/",
+        "web/",
+        "backend/migrations/"
+      ],
+      "files": [
+        "scripts/waha-smoke.mjs",
+        "scripts/staging-smoke.mjs"
+      ]
+    },
+    "vps": {
+      "prefixes": [
+        "scripts/vps/",
+        "test/vps/"
+      ]
+    },
+    "worker": {
+      "prefixes": [
+        "src/",
+        "web/",
+        "backend/src/",
+        "backend/migrations/",
+        "backend/test/"
+      ],
+      "files": [
+        "backend/package.json",
+        "backend/package-lock.json",
+        "backend/tsconfig.json",
+        "backend/wrangler.production.jsonc",
+        "backend/scripts/routing-smoke.mjs"
+      ]
+    },
+    "queues": {
+      "prefixes": [
+        "src/",
+        "web/",
+        "backend/src/",
+        "backend/migrations/"
+      ],
+      "files": [
+        "backend/package.json",
+        "backend/package-lock.json",
+        "backend/tsconfig.json",
+        "backend/wrangler.production.jsonc",
+        "backend/scripts/async-queue-smoke.mjs"
+      ]
+    },
+    "all": {}
+  },
+  "fallbackGate": "all"
+}
