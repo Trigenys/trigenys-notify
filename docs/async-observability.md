@@ -35,3 +35,14 @@ It uses an existing authorized CLOUDFLARE_API_TOKEN from the operator's environm
 Remote snapshot 2026-12-02: all three principal queues empty; critical and bulk DLQ empty; transactional DLQ count 1 / 141 bytes, retained intentionally from the earlier misrouting test. Cloudflare returned oldest timestamp 0 for that nonempty DLQ; its age is unknown, not zero. Migration 0012 applied and index verified on isolated staging D1 only. No synthetic worker activation or real notification.
 
 Account alert capability audit: Workers Observability alerts and custom analytics are listed; email and webhooks are eligible, PagerDuty is not. No dedicated Queues alert type is listed. Existing account policies cover billing and token security. No existing Notify-specific external alert policy was found. The exposed Cloudflare API has no monitor-creation endpoint for the log-query monitor required here. Do not claim that external alarms are operational merely because logs or alert destinations are available. Native Monitor configuration and an end-to-end test with an approved independent operator destination remain gates. No account-wide policy created, no destination copied or new token generated. Historical billable operations and cost telemetry remain to be measured through GraphQL.
+
+## Native SQL monitors — 2026-12-02
+
+The public custom_analytics notification policy API supports SQL API selectors. Four actual stage-scoped monitors created, enabled and read back using existing operator email destination. Source: https://developers.cloudflare.com/notifications/monitors/ and https://developers.cloudflare.com/api/resources/alerting/subresources/policies/methods/create/. Evaluation 5 minutes, repeat 1h; thresholds count any matching sampled operation in last 5 minutes. Dedicated exact queue IDs, no account-wide filters. No additional Worker, credential or VPS service.
+
+- DLQ writes to the three staging DLQs: e458a310b8ec40ec975af5e039d8a48c, any write.
+- Critical: 26091b18c055405a9dc2e69ca5b57014, observed lag >= 30s OR sampled backlog >= 25.
+- Transactional: eea2cbac3c6c42a1b711e110d71f2a3d, lag >= 120s OR backlog >= 100.
+- Bulk: 16e57130a2a34957b26434328c20d6ca, lag >= 600s OR backlog >= 250.
+
+All four exact SQL queries passed the account SQL API; initial value zero. The combined three-lane SQL exceeded the parser recursion limit, so separate scoped queries were used. These are provisional staging thresholds; sampled operation events do not guarantee continuous depth measurement, and a completely silent stalled broker will not emit a sample. Existing realtime REST metrics and D1 health must complement them. Test notification and actual threshold evaluation are separate evidence. Retain intentional DLQ fixtures; no purge.
