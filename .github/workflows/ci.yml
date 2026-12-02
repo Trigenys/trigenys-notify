@@ -9,29 +9,184 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded PR runs; never cancel distinct main commits.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  validate:
+  impact:
+    runs-on: ubuntu-latest
+    outputs:
+      core: ${{ steps.classify.outputs.core }}
+      vps: ${{ steps.classify.outputs.vps }}
+      worker: ${{ steps.classify.outputs.worker }}
+      queues: ${{ steps.classify.outputs.queues }}
+      all: ${{ steps.classify.outputs.all }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Resolve complete change set
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$BEFORE"
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then base="$PR_BASE"; fi
+          # The checked-out PR merge commit is the exact tree under test.
+          # An unavailable base is a global invalidation, never a skip.
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}"; then
+            printf '%s\n' '.github/workflows/ci.yml' > "$RUNNER_TEMP/notify-changes"
+          else
+            git diff --no-renames --name-only "$base" "$GITHUB_SHA" > "$RUNNER_TEMP/notify-changes"
+          fi
+      - name: Validate impact routing
+        run: node --test test/ci-impact.test.mjs
+      - name: Classify changes (AppFactory RAIDER)
+        id: classify
+        run: |
+          node scripts/ci-impact.mjs --files-file "$RUNNER_TEMP/notify-changes" --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
+
+  core:
+    needs: impact
+    if: ${{ needs.impact.outputs.core == 'true' || needs.impact.outputs.all == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
       - run: npm install --ignore-scripts
       - run: npm run check
-      - name: Validate scoped VPS operator
-        run: python3 -m unittest discover -s test/vps -v
       - name: Check one-shot WhatsApp smoke runner (mock only)
         run: node scripts/waha-smoke.mjs --mock
-      - name: Validate Cloudflare Worker bundle
+
+  vps:
+    needs: impact
+    if: ${{ needs.impact.outputs.vps == 'true' || needs.impact.outputs.all == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate scoped VPS operator
+        run: python3 -m unittest discover -s test/vps -v
+
+  worker-build:
+    needs: impact
+    if: ${{ needs.impact.outputs.worker == 'true' || needs.impact.outputs.all == 'true' || needs.impact.outputs.queues == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm install --ignore-scripts --no-audit --no-fund
+        working-directory: backend
+      - name: Typecheck and bundle Cloudflare Worker
         working-directory: backend
         run: |
-          npm install --ignore-scripts --no-audit --no-fund
-          npm run check
+          npm run typecheck
+          npm run bundle:check
       - name: Retain checked Notify Worker bundle
         uses: actions/upload-artifact@v6
         with:
           name: notify-worker-bundle
           include-hidden-files: true
           path: backend/.wrangler-dry-run/
+          if-no-files-found: error
 
+  worker-tests:
+    needs: [impact, worker-build]
+    if: ${{ needs.impact.outputs.worker == 'true' || needs.impact.outputs.all == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm install --ignore-scripts --no-audit --no-fund
+        working-directory: backend
+      - uses: actions/download-artifact@v8
+        with:
+          name: notify-worker-bundle
+          path: backend/.wrangler-dry-run/
+      - name: SMTP and existing Worker routing
+        working-directory: backend
+        run: |
+          npm run test:smtp
+          node scripts/routing-smoke.mjs
+
+  queues:
+    needs: [impact, worker-build]
+    if: ${{ needs.impact.outputs.queues == 'true' || needs.impact.outputs.all == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm install --ignore-scripts --no-audit --no-fund
+        working-directory: backend
+      - uses: actions/download-artifact@v8
+        with:
+          name: notify-worker-bundle
+          path: backend/.wrangler-dry-run/
+      - name: Isolated Queues and D1 integration
+        working-directory: backend
+        run: npm run test:async-queues
+
+  # Keep the existing required check name. Skipped impacted jobs are failures.
+  validate:
+    if: ${{ always() }}
+    needs: [impact, core, vps, worker-build, worker-tests, queues]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every impacted gate to pass
+        shell: bash
+        env:
+          IMPACT_RESULT: ${{ needs.impact.result }}
+          ALL: ${{ needs.impact.outputs.all }}
+          CORE: ${{ needs.impact.outputs.core }}
+          VPS: ${{ needs.impact.outputs.vps }}
+          WORKER: ${{ needs.impact.outputs.worker }}
+          QUEUES: ${{ needs.impact.outputs.queues }}
+          CORE_RESULT: ${{ needs.core.result }}
+          VPS_RESULT: ${{ needs.vps.result }}
+          BUILD_RESULT: ${{ needs.worker-build.result }}
+          WORKER_RESULT: ${{ needs.worker-tests.result }}
+          QUEUES_RESULT: ${{ needs.queues.result }}
+        run: |
+          set -euo pipefail
+          [[ "$IMPACT_RESULT" == success ]]
+          for value in "$ALL" "$CORE" "$VPS" "$WORKER" "$QUEUES"; do
+            [[ "$value" == true || "$value" == false ]]
+          done
+          check() {
+            local name="$1" enabled="$2" result="$3"
+            if [[ "$ALL" == true || "$enabled" == true ]]; then
+              [[ "$result" == success ]] || { echo "$name required, got $result"; return 1; }
+            else
+              [[ "$result" == skipped || "$result" == success ]] || { echo "$name unexpected $result"; return 1; }
+            fi
+          }
+          build=false
+          if [[ "$WORKER" == true || "$QUEUES" == true ]]; then build=true; fi
+          check core "$CORE" "$CORE_RESULT"
+          check vps "$VPS" "$VPS_RESULT"
+          check worker-build "$build" "$BUILD_RESULT"
+          check worker-tests "$WORKER" "$WORKER_RESULT"
+          check queues "$QUEUES" "$QUEUES_RESULT"
