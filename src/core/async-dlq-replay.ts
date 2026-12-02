@@ -14,7 +14,7 @@ export interface ReplayRequest {
  * against its actual DLQ, then authorize project/channel scope. No HTTP route
  * or user-supplied actor identity is trusted here. */
 export type ReplayAuthorizer=(ref:JobRef,sourceQueue:string,sourceMessageId:string)=>Promise<string|null>;
-type Metadata={state:AsyncState;attempts:number;priority:JobRef['priority'];expires_at_ms:number;due_at_ms:number;publish_token:string|null};
+type Metadata={state:AsyncState;attempts:number;priority:JobRef['priority'];expires_at_ms:number;due_at_ms:number;publish_token:string|null;has_payload:number};
 type Audit={request_id:string;source_queue:string;source_message_id:string;project:string;channel:string;event_id:string;priority:string;actor_id:string;reason:string;state:string};
 function validate(input:ReplayRequest){
   const ref=parseQueueRef(input.body);
@@ -28,12 +28,12 @@ export async function inspectReplay(db:NotifyDatabase,input:ReplayRequest,author
   const ref=validate(input);
   if(!validActor(await authorize(ref,input.sourceQueue,input.sourceMessageId)))throw Error('REPLAY_FORBIDDEN');
   if(!Number.isSafeInteger(now)||now<0)throw Error('REPLAY_INVALID_TIME');
-  const row=await db.prepare(`SELECT state,attempts,priority,expires_at_ms,due_at_ms,publish_token
+  const row=await db.prepare(`SELECT state,attempts,priority,expires_at_ms,due_at_ms,publish_token,sealed_payload IS NOT NULL AS has_payload
     FROM notify_async_jobs WHERE project=?1 AND channel=?2 AND event_id=?3`)
     .bind(ref.project,ref.channel,ref.eventId).first<Metadata>();
   if(!row)return {eligible:false,reason:'JOB_NOT_FOUND'} as const;
   if(row.priority!==ref.priority||row.state!=='pending'||row.attempts>=5||row.expires_at_ms<=now||
-     row.due_at_ms>now||row.publish_token!==null)return {eligible:false,reason:'JOB_NOT_ELIGIBLE',state:row.state} as const;
+     row.due_at_ms>now||row.publish_token!==null||row.has_payload!==1)return {eligible:false,reason:'JOB_NOT_ELIGIBLE',state:row.state} as const;
   return {eligible:true,state:row.state,attempts:row.attempts} as const;
 }
 /** Re-arm only existing due pending work. Audit and re-arm share a D1 batch
