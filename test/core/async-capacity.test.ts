@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {routingDb} from '../support/notify-db.js';
+import {persistJob,publishDue,claimDelivery,finishDelivery,type NewJob,type JobRef} from '../../src/core/async-outbox.js';
+const now=Date.parse('2026-12-02T09:00:00Z');
+function job(project:string,n:number,priority:JobRef['priority']='transactional'):NewJob{
+  return {project,channel:'telegram',eventId:n.toString(16).padStart(64,'0'),priority,payloadHash:'a'.repeat(64),
+    sealedPayload:'v1.fixture.AAAA.AAAA',createdAt:now,expiresAt:now+3600000};
+}
+test('atomic capacity admission rejects only new jobs, not matching replays; lanes remain isolated',async()=>{
+  const {db,sqlite,close}=routingDb('0011');try{
+    const limits={perProject:2,perPriority:3};
+    const results=await Promise.allSettled([1,2,3].map(n=>persistJob(db,job('alpha',n),now,limits)));
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,2);
+    const saved=sqlite.prepare("SELECT event_id FROM notify_async_jobs WHERE project='alpha' ORDER BY event_id").all();
+    const first=job('alpha',parseInt(String(saved[0].event_id),16));
+    assert.deepEqual(await persistJob(db,first,now,limits),{created:false,state:'pending'});
+    await assert.rejects(persistJob(db,{...first,payloadHash:'b'.repeat(64)},now,limits),/EVENT_ID_REUSED/);
+    await persistJob(db,job('beta',4),now,limits);
+    await assert.rejects(persistJob(db,job('gamma',5),now,limits),/ASYNC_CAPACITY_EXCEEDED/);
+    await persistJob(db,job('gamma',6,'critical'),now,limits);
+    const claim=await claimDelivery(db,first,now);assert.ok(claim);
+    await finishDelivery(db,claim,{kind:'accepted'},now);
+    await persistJob(db,job('gamma',5),now,limits);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE state IN ('pending','sending')").get()?.n,4);
+  }finally{close();}
+});
+test('publisher rotates among projects by outstanding work, not solely FIFO age',async()=>{
+  const {db,close}=routingDb('0011');try{
+    for(const n of [1,2,3,4])await persistJob(db,job('alpha',n),now);
+    await persistJob(db,job('beta',5),now+1);
+    await persistJob(db,job('gamma',6),now+1);
+    const refs:JobRef[]=[];
+    const result=await publishDue(db,'transactional',{async send(ref){refs.push(ref);}},now+2,4);
+    assert.equal(result.published,4);
+    assert.deepEqual(refs.map(r=>r.project),['alpha','beta','gamma','alpha']);
+  }finally{close();}
+});
+test('claims enforce per-project and per-lane concurrency without spending delivery attempts on contention',async()=>{
+  const {db,sqlite,close}=routingDb('0011');try{
+    const a=job('alpha',1),b=job('alpha',2),c=job('beta',3),d=job('gamma',4),e=job('gamma',5,'critical');
+    for(const j of [a,b,c,d,e])await persistJob(db,j,now);
+    const claims=await Promise.all([a,b,c,d].map(j=>claimDelivery(db,j,now)));
+    assert.equal(claims.filter(Boolean).length,2);
+    assert.equal(claims.filter(x=>x?.project==='alpha').length,1);
+    const blocked=[a,b,c,d].filter((_,i)=>claims[i]===null);
+    for(const j of blocked){
+      const row=sqlite.prepare('SELECT attempts,state FROM notify_async_jobs WHERE project=? AND event_id=?').get(j.project,j.eventId);
+      assert.deepEqual({...row},{attempts:0,state:'pending'});
+    }
+    const critical=await claimDelivery(db,e,now);assert.ok(critical);
+    for(const claim of claims){if(claim)await finishDelivery(db,claim,{kind:'accepted'},now);}
+    assert.ok(await claimDelivery(db,blocked[0],now));
+  }finally{close();}
+});
+test('bulk has a single active claim across all projects',async()=>{
+  const {db,close}=routingDb('0011');try{
+    const a=job('alpha',1,'bulk'),b=job('beta',2,'bulk');
+    await persistJob(db,a,now);await persistJob(db,b,now);
+    const claims=await Promise.all([a,b].map(j=>claimDelivery(db,j,now)));
+    assert.equal(claims.filter(Boolean).length,1);
+  }finally{close();}
+});
