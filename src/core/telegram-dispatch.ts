@@ -110,7 +110,14 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
     const policies=plainObject(JSON.parse(env.TELEGRAM_PROJECTS_JSON||'{}'));
     policy=policies&&Object.hasOwn(policies,project)?plainObject(policies[project]):null;
   }catch{return reply(503,{error:'TELEGRAM_NOT_CONFIGURED'});}
-  const key=env['TELEGRAM_'+project.replaceAll('-','_').toUpperCase()+'_INGEST_KEY'];
+  // Explicit policy may reuse this project's existing Notify producer credential.
+  // Never accept another tenant's credential, an admin key or an implicit fallback.
+  const tenant=project.replaceAll('-','_').toUpperCase();
+  const dedicated='TELEGRAM_'+tenant+'_INGEST_KEY';
+  const shared=tenant+'_NOTIFY_INGEST_KEY';
+  const keyName=policy?.ingestKeySecret===undefined?dedicated:policy.ingestKeySecret;
+  if(keyName!==dedicated&&keyName!==shared)return reply(503,{error:'INGEST_NOT_CONFIGURED'});
+  const key=env[keyName];
   if(typeof key!=='string'||key.length<32||key.length>256)return reply(503,{error:'INGEST_NOT_CONFIGURED'});
   const received=request.headers.get('x-notify-auth')||'';
   if(received.length>256||!equalSecret(key,received))return reply(401,{error:'UNAUTHORIZED'});
