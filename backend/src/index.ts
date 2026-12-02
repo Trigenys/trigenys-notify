@@ -8,6 +8,9 @@ import {cleanupEmailReceipts} from '../../src/core/email-receipts.js';
 import {dispatchWhatsAppDirect,WHATSAPP_DIRECT_ROUTE,type WhatsAppDirectEnv} from '../../src/core/whatsapp-direct-dispatch.js';
 import {cleanupDirectReceipts} from '../../src/core/whatsapp-direct-receipts.js';
 import {dispatchTelegram,TELEGRAM_ROUTE,cleanupTelegramReceipts,type TelegramDispatchEnv} from '../../src/core/telegram-dispatch.js';
+import {dispatchAsyncTelegram,executeAsyncTelegram,ASYNC_TELEGRAM_ROUTE,type AsyncTelegramEnv} from '../../src/core/async-telegram.js';
+import {consumeAsyncBatch,pumpAsyncOutbox,type QueueBindings} from '../../src/core/async-queue-transport.js';
+import type {QueueProducer} from '../../src/core/async-outbox.js';
 import {sendSmtpEmail} from './email-smtp.js';
 import {dispatchWhatsApp,WHATSAPP_ROUTE} from '../../src/core/whatsapp-dispatch.js';
 import {handleGroupWebhook,handleGroupAdmin,type NotifyDatabase} from "../../src/core/group-routing.js";
@@ -15,7 +18,9 @@ import {handleStaffAction,cleanupStaffActions,STAFF_ACTION_EVENTS} from '../../s
 import {runWahaWatchdog} from "../../src/core/waha-watchdog.js";
 
 type AssetFetcher = { fetch(request: Request): Promise<Response> };
-interface Env extends EmailEnv, WhatsAppDirectEnv, TelegramDispatchEnv {
+interface Env extends EmailEnv, WhatsAppDirectEnv, TelegramDispatchEnv, AsyncTelegramEnv {
+  NOTIFY_ASYNC_CRITICAL?: QueueProducer;
+  NOTIFY_ASYNC_BULK?: QueueProducer;
   ASSETS: AssetFetcher;
   MINIAPP_ENABLED?: string;
   MINIAPP_WRITES_ENABLED?: string;
@@ -119,6 +124,9 @@ export async function handleRequest(request: Request, env: Env, fetchImpl: typeo
     // Telegram Mini App or its Xeption-specific authentication.
     if (/^\/v1\/dispatch\/[a-z][a-z0-9-]{1,48}\/email$/.test(path)) {
       return dispatchEmail(request,env,sendSmtpEmail);
+    }
+    if (ASYNC_TELEGRAM_ROUTE.test(path)) {
+      return dispatchAsyncTelegram(request,env);
     }
     if (TELEGRAM_ROUTE.test(path)) {
       return dispatchTelegram(request,env,fetchImpl);
@@ -259,7 +267,18 @@ export default {
   fetch(request: Request, env: Env, _context: ExecutionContext): Promise<Response> {
     return handleRequest(request, env);
   },
+  async queue(batch:MessageBatch<unknown>,env:Env):Promise<void>{
+    // A disabled/unconfigured pilot must not consume or acknowledge pending work.
+    if(env.NOTIFY_ASYNC_ENABLED!=='true'||!env.NOTIFY_DB){batch.retryAll({delaySeconds:60});return;}
+    await consumeAsyncBatch(env.NOTIFY_DB,batch,claim=>executeAsyncTelegram(claim,env));
+  },
   scheduled(event:ScheduledController,env:Env,context:ExecutionContext):void{
+    if(env.NOTIFY_ASYNC_ENABLED==='true'&&env.NOTIFY_DB&&env.NOTIFY_ASYNC_CRITICAL&&env.NOTIFY_ASYNC_TRANSACTIONAL&&env.NOTIFY_ASYNC_BULK){
+      const queues:QueueBindings={critical:env.NOTIFY_ASYNC_CRITICAL,transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK};
+      context.waitUntil(pumpAsyncOutbox(env.NOTIFY_DB,queues).then(stats=>{
+        console.info('notify.async_pump',stats);
+      }).catch(()=>{console.warn('notify.async_pump_unavailable');}));
+    }
     if(env.NOTIFY_DB)context.waitUntil(cleanupEmailReceipts(env.NOTIFY_DB).catch(()=>{
       console.warn('notify.email_receipt_cleanup_unavailable');
     }));
