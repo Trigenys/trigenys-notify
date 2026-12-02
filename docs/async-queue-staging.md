@@ -15,3 +15,25 @@ Next validation:
 4. Record measured latency, operation costs, retention, and recovery evidence. Do not activate real product traffic before quota/fairness, alerts, retention and safe DLQ replay gates pass.
 
 Idle queues do not by themselves imply a message operation charge; verify account plan and usage. Additional Worker/D1 execution is subject to account quotas and pricing. Do not claim zero overall cost or real provider delivery from the synthetic staging ledger.
+
+## Remote broker evidence — 2026-12-02
+
+PR #85 merged as `d3606270e2f1f377174a8a39f6b2671e2e86d8b3`. Dedicated Worker `trigenys-notify-async-staging` deployed from that exact commit using the existing AppFactory Workers Builds credential and repository connection; manual build `3e62252d-5e38-4d37-a89a-eb7f9c371122` succeeded. Trigger `0bc0c11b-1279-451f-86fd-67917f6f1bf7` is restricted to the dedicated deployment branch; normal main pushes do not trigger this additional build.
+
+Verified workers.dev and preview URLs disabled; exactly five bindings (isolated D1, three queue producers, synthetic activation flag), no client/provider credentials. All three actual Cloudflare consumers are connected with batch size 5, retries 3, wait 1/2/5 seconds, concurrency 2/2/1 and the matching DLQ.
+
+For this synthetic test only, the runtime staging flag was explicitly enabled; checked-in configuration remains false so redeployment defaults to disabled. No live product route or DB was changed.
+
+Run ID 1796205929808: inserted three AES-GCM encrypted synthetic jobs directly in isolated D1, then sent two identical reference messages per priority to the real broker. This validates the remote queue-to-consumer-to-D1 path, not remote HTTP intake or real provider acceptance.
+
+| Priority | Final state | D1 attempts | Payload cleared | Insertion-to-terminal |
+|---|---|---:|---|---:|
+| Critical | accepted (synthetic) | 1 | yes | 3789 ms |
+| Transactional | accepted (synthetic) | 1 | yes | 7783 ms |
+| Bulk | accepted (synthetic) | 1 | yes | 10130 ms |
+
+All three distinct jobs reached terminal state and none recorded a second delivery attempt. These are one-off measurements, not a throughput or SLA claim. No real provider calls.
+
+DLQ test submitted: critical reference from this run intentionally sent to the transactional queue. Expected: rejected by priority validation, retried, then routed to transactional DLQ without a new delivery attempt. Arrival has NOT yet been verified. The synthetic flag remains enabled to allow retries. No automatic DLQ replay, scheduled reconciliation or production activation is configured. Verify the DLQ result and disable the runtime synthetic flag when the test window is closed.
+
+Remaining gates: remote fault injection and DLQ inspection/replay, quotas/fairness, metrics/alerts, load tests, retention policy and production opt-in.
