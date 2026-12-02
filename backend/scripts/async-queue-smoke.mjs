@@ -84,5 +84,20 @@ try{
   assert.ok(outboundDiagnostics.every(x=>x.host==='api.telegram.org'&&x.pathMatches&&x.method==='POST'));
   const rows=await db.prepare("SELECT state,sealed_payload FROM notify_async_jobs ORDER BY event_id").all();
   assert.deepEqual(rows.results.map(x=>[x.state,x.sealed_payload]),[['accepted',null],['uncertain',null]]);
+  // Qualify archive triggers and legacy/v2 fences under actual workerd D1.
+  const old=Date.now()-31*86400000;
+  await db.batch([
+    db.prepare("UPDATE notify_async_jobs SET created_at_ms=?1,expires_at_ms=?2,updated_at_ms=?2 WHERE project='fixture' AND event_id=?3").bind(old-1000,old,good.id),
+    db.prepare("DELETE FROM notify_telegram_deliveries WHERE project='fixture' AND event_id=?1").bind(good.id),
+    db.prepare("DELETE FROM notify_async_jobs WHERE project='fixture' AND event_id=?1 AND state='accepted'").bind(good.id)
+  ]);
+  const archived=await status(good.id);
+  assert.equal(archived.archived,true);assert.equal(archived.state,'accepted');
+  const refreshed=event(good.id,'fixture success');
+  assert.equal((await post(refreshed)).status,409);
+  const legacy=await mf.dispatchFetch('http://localhost/v1/dispatch/fixture/telegram',{method:'POST',headers:{'x-notify-auth':key,'content-type':'application/json'},body:JSON.stringify(refreshed)});
+  assert.equal(legacy.status,409);
+  assert.equal(received.length,2);
+  await assert.rejects(db.prepare("DELETE FROM notify_async_jobs WHERE project='fixture' AND event_id=?1").bind(bad.id).run(),/PROTECTED_ASYNC_JOB/);
   console.log('Async broker + D1 smoke passed: authenticated intake, queue consumption, callbacks, duplicate suppression and ambiguous outcome; zero real sends.');
 }finally{await mf.dispose();}
