@@ -1,3 +1,4 @@
+import {reserveTransport,releaseTransport,type TransportBudgetEnv} from './transport-budget.js';
 /**
  * Individual WhatsApp dispatch: POST /v1/dispatch/{project}/whatsapp-direct.
  *
@@ -14,7 +15,7 @@ import {claimDirect,countRecentDirect,finishDirect,readDirect,type DirectState} 
 import {maskRecipient,parseWhatsAppDirectEvent,parseWhatsAppDirectPolicy,recipientChatId,renderWhatsAppDirectText,
   type WhatsAppDirectPolicy} from './whatsapp-direct-contracts.js';
 
-export interface WhatsAppDirectEnv {
+export interface WhatsAppDirectEnv extends TransportBudgetEnv {
   [key:string]:unknown;
   WHATSAPP_DIRECT_DISPATCH_ENABLED?:string; WHATSAPP_DIRECT_PROJECTS_JSON?:string;
   WAHA_BASE_URL?:string; WAHA_API_KEY?:string; WAHA_SESSION?:string;
@@ -71,6 +72,8 @@ export async function dispatchWhatsAppDirect(request:Request,env:WhatsAppDirectE
   let endpoint:string;
   try{endpoint=wahaTextEndpoint(target);}catch{return reply(503,{error:'WHATSAPP_DIRECT_NOT_CONFIGURED'});}
   let token:string;
+  let reservation:string|null=null;
+  try{
   try{
     // Keyed fingerprints: a copied ledger reveals neither short message content nor phone numbers.
     const hash=await hmacHex(key,JSON.stringify(event));
@@ -86,6 +89,9 @@ export async function dispatchWhatsAppDirect(request:Request,env:WhatsAppDirectE
     const limited=recent.project>=policy.limits.perHour?'project':recent.recipient>=policy.limits.perRecipientPerHour?'recipient':null;
     if(limited){trace(project,event.id,event.recipient,'rate_limited_'+limited);
       return reply(429,{error:'RATE_LIMITED',scope:limited},{'retry-after':'60'});}
+    const reserved=await reserveTransport(db,env,'waha',project,now);
+    if(!reserved.allowed)return reply(429,{error:'PROVIDER_RATE_LIMITED'},{'retry-after':'60'});
+    reservation=reserved.id;
     const claim=await claimDirect(db,project,event.id,hash,recipientHash,Date.parse(event.expiresAt),now);
     if(claim.state==='accepted'){trace(project,event.id,event.recipient,'duplicate');
       return reply(202,{accepted:true,project,channel:'whatsapp_direct',eventId:event.id});}
@@ -105,4 +111,5 @@ export async function dispatchWhatsAppDirect(request:Request,env:WhatsAppDirectE
   trace(project,event.id,event.recipient,result.code.toLowerCase());
   if(result.accepted)return reply(202,{accepted:true,project,channel:'whatsapp_direct',eventId:event.id});
   return result.retryable?reply(503,{error:result.code}):reply(502,{error:'PROVIDER_REJECTED'});
+  }finally{await releaseTransport(db,reservation);}
 }
