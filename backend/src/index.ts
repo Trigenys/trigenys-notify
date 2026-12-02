@@ -7,6 +7,7 @@ import {dispatchEmail,type EmailEnv} from '../../src/core/email-dispatch.js';
 import {cleanupEmailReceipts} from '../../src/core/email-receipts.js';
 import {dispatchWhatsAppDirect,WHATSAPP_DIRECT_ROUTE,type WhatsAppDirectEnv} from '../../src/core/whatsapp-direct-dispatch.js';
 import {cleanupDirectReceipts} from '../../src/core/whatsapp-direct-receipts.js';
+import {dispatchTelegram,TELEGRAM_ROUTE,cleanupTelegramReceipts,type TelegramDispatchEnv} from '../../src/core/telegram-dispatch.js';
 import {sendSmtpEmail} from './email-smtp.js';
 import {dispatchWhatsApp,WHATSAPP_ROUTE} from '../../src/core/whatsapp-dispatch.js';
 import {handleGroupWebhook,handleGroupAdmin,type NotifyDatabase} from "../../src/core/group-routing.js";
@@ -14,7 +15,7 @@ import {handleStaffAction,cleanupStaffActions,STAFF_ACTION_EVENTS} from '../../s
 import {runWahaWatchdog} from "../../src/core/waha-watchdog.js";
 
 type AssetFetcher = { fetch(request: Request): Promise<Response> };
-interface Env extends EmailEnv, WhatsAppDirectEnv {
+interface Env extends EmailEnv, WhatsAppDirectEnv, TelegramDispatchEnv {
   ASSETS: AssetFetcher;
   MINIAPP_ENABLED?: string;
   MINIAPP_WRITES_ENABLED?: string;
@@ -118,6 +119,9 @@ export async function handleRequest(request: Request, env: Env, fetchImpl: typeo
     // Telegram Mini App or its Xeption-specific authentication.
     if (/^\/v1\/dispatch\/[a-z][a-z0-9-]{1,48}\/email$/.test(path)) {
       return dispatchEmail(request,env,sendSmtpEmail);
+    }
+    if (TELEGRAM_ROUTE.test(path)) {
+      return dispatchTelegram(request,env,fetchImpl);
     }
     if (WHATSAPP_DIRECT_ROUTE.test(path)) {
       return dispatchWhatsAppDirect(request,env,fetchImpl);
@@ -264,6 +268,9 @@ export default {
     }));
     if(env.NOTIFY_DB)context.waitUntil(cleanupDirectReceipts(env.NOTIFY_DB).catch(()=>{
       console.warn('notify.whatsapp_direct_receipt_cleanup_unavailable');
+    }));
+    if(env.NOTIFY_DB)context.waitUntil(cleanupTelegramReceipts(env.NOTIFY_DB).catch(()=>{
+      console.warn('notify.telegram_receipt_cleanup_unavailable');
     }));
     // Group sync plus outage alerting on Telegram (see src/core/waha-watchdog.ts).
     context.waitUntil(runWahaWatchdog(env,event.scheduledTime).catch(()=>{
