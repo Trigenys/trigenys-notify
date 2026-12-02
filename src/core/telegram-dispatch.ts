@@ -8,6 +8,8 @@ export interface TelegramDispatchEnv {
   [key:string]:unknown;
   TELEGRAM_DISPATCH_ENABLED?:string;
   TELEGRAM_PROJECTS_JSON?:string;
+  TELEGRAM_SHARED_BUDGET_ENABLED?:string;
+  TELEGRAM_SHARED_BUDGET_JSON?:string;
   NOTIFY_DB?:NotifyDatabase;
 }
 const reply=(status:number,body:object,headers:Record<string,string>={})=>new Response(JSON.stringify(body),{
@@ -51,6 +53,41 @@ function limitsFor(policy:Record<string,unknown>){
   if(typeof p!=='number'||!Number.isInteger(p)||p<1||p>1000||
     typeof r!=='number'||!Number.isInteger(r)||r<1||r>p||r>100)return null;
   return {perHour:p,perRecipientPerHour:r};
+}
+type BotBudget={botId:string;recipientHash:string;perSecond:number;perMinute:number;perChatSecond:number};
+/** Stable bot identity spans different project keys and secret aliases.
+ * Chat fingerprints use the current bot secret, not the tenant credential. */
+async function sharedBudget(env:TelegramDispatchEnv,botToken:string,recipient:string):Promise<BotBudget|null>{
+  if(env.TELEGRAM_SHARED_BUDGET_ENABLED!=='true')return null;
+  const config=plainObject(JSON.parse(env.TELEGRAM_SHARED_BUDGET_JSON||'{}'));
+  const botId=botToken.split(':')[0];
+  const p=config&&Object.hasOwn(config,botId)?plainObject(config[botId]):null;
+  const s=p?.perSecond,m=p?.perMinute,chat=p?.perChatSecond;
+  if(typeof s!=='number'||!Number.isInteger(s)||s<1||s>25||
+    typeof m!=='number'||!Number.isInteger(m)||m<s||m>s*60||chat!==1)throw Error('PROVIDER_BUDGET_INVALID');
+  const key=await crypto.subtle.importKey('raw',encoder.encode(botToken),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const digest=new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode('telegram:shared-chat:'+recipient)));
+  return {botId,recipientHash:Array.from(digest,b=>b.toString(16).padStart(2,'0')).join(''),perSecond:s,perMinute:m,perChatSecond:chat};
+}
+async function reserveSharedAttempt(db:NotifyDatabase,project:string,recipientHash:string,now:number,
+  limits:{perHour:number;perRecipientPerHour:number},budget:BotBudget){
+  const id=crypto.randomUUID();
+  const row=await db.prepare(`INSERT INTO notify_telegram_attempts(reservation_id,project,recipient_hash,created_at_ms,bot_id,bot_recipient_hash)
+    SELECT ?1,?2,?3,?4,?8,?9
+    WHERE (SELECT count(*) FROM notify_telegram_attempts WHERE project=?2 AND created_at_ms>?5)<?6
+      AND (SELECT count(*) FROM notify_telegram_attempts WHERE project=?2 AND recipient_hash=?3 AND created_at_ms>?5)<?7
+      AND (SELECT count(*) FROM notify_telegram_attempts WHERE bot_id=?8 AND created_at_ms>?10)<?11
+      AND (SELECT count(*) FROM notify_telegram_attempts WHERE bot_id=?8 AND created_at_ms>?12)<?13
+      AND (SELECT count(*) FROM notify_telegram_attempts WHERE bot_id=?8 AND bot_recipient_hash=?9 AND created_at_ms>?10)<?14
+      AND NOT EXISTS(SELECT 1 FROM notify_telegram_bot_cooldown WHERE bot_id=?8 AND until_ms>?4)
+    RETURNING reservation_id`).bind(id,project,recipientHash,now,now-WINDOW_MS,limits.perHour,limits.perRecipientPerHour,
+      budget.botId,budget.recipientHash,now-1000,budget.perSecond,now-60000,budget.perMinute,budget.perChatSecond)
+    .first<{reservation_id:string}>();
+  return row?.reservation_id===id;
+}
+async function extendCooldown(db:NotifyDatabase,botId:string,until:number){
+  await db.prepare(`INSERT INTO notify_telegram_bot_cooldown(bot_id,until_ms) VALUES(?1,?2)
+    ON CONFLICT(bot_id) DO UPDATE SET until_ms=max(until_ms,excluded.until_ms)`).bind(botId,until).run();
 }
 async function receiptFor(db:NotifyDatabase,project:string,id:string){
   return db.prepare(`SELECT state,payload_hash,provider_message_id,attempts FROM notify_telegram_deliveries
@@ -152,6 +189,7 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
   if(prepared instanceof Response)return prepared;
   const {project,key,limits,botToken,event,db}=prepared;
   let token:string;
+  let budget:BotBudget|null=null;
   const accepted=(messageId:string)=>reply(202,{accepted:true,project,channel:'telegram',eventId:event.id,messageId});
   try{
     const fingerprintKey=await crypto.subtle.importKey('raw',encoder.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -163,7 +201,8 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
     if(saved&&(saved.state!=='retry'||saved.attempts>=3))return reply(503,{error:'TELEGRAM_DELIVERY_UNRESOLVED'});
     const recipientDigest=new Uint8Array(await crypto.subtle.sign('HMAC',fingerprintKey,encoder.encode('telegram:recipient:'+event.recipient)));
     const recipientHash=Array.from(recipientDigest,b=>b.toString(16).padStart(2,'0')).join('');
-    if(!await reserveAttempt(db,project,recipientHash,now,limits))
+    budget=await sharedBudget(env,botToken,event.recipient);
+    if(!(budget?await reserveSharedAttempt(db,project,recipientHash,now,limits,budget):await reserveAttempt(db,project,recipientHash,now,limits)))
       return reply(429,{error:'RATE_LIMITED'},{'retry-after':'60'});
     const receipt=await claim(db,project,event.id,hash,Date.parse(event.expiresAt));
     if(receipt.state==='accepted')return accepted(receipt.messageId);
@@ -171,7 +210,10 @@ export async function dispatchTelegram(request:Request,env:TelegramDispatchEnv,h
     token=receipt.token;
   }catch(error){return reply(error instanceof Error&&error.message==='EVENT_ID_REUSED'?409:503,{error:'TELEGRAM_RECEIPT_UNAVAILABLE'});}
   const result=await new TelegramAdapter({token:botToken,chatId:event.recipient},http).sendInteractive(event.message.text,event.message.buttons);
-  try{await finish(db,project,event.id,token,result.accepted?'accepted':result.safeToRetry?'retry':'uncertain',result.accepted?result.messageId:null);}
+  try{
+    if(budget&&!result.accepted&&result.safeToRetry)await extendCooldown(db,budget.botId,Math.max(now,Date.now())+(result.retryAfterSeconds??60)*1000);
+    await finish(db,project,event.id,token,result.accepted?'accepted':result.safeToRetry?'retry':'uncertain',result.accepted?result.messageId:null);
+  }
   catch{return reply(503,{error:'TELEGRAM_RECEIPT_UNAVAILABLE'});}
-  return result.accepted?accepted(result.messageId):reply(result.safeToRetry?429:503,{error:result.safeToRetry?'TELEGRAM_RATE_LIMITED':'TELEGRAM_DELIVERY_UNRESOLVED'});
+  return result.accepted?accepted(result.messageId):reply(result.safeToRetry?429:503,{error:result.safeToRetry?'TELEGRAM_RATE_LIMITED':'TELEGRAM_DELIVERY_UNRESOLVED'},result.safeToRetry?{'retry-after':String(result.retryAfterSeconds??60)}:{});
 }
