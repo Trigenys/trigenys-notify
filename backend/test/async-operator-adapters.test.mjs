@@ -45,11 +45,13 @@ test('broker adapter uses exact staging queue peek and rejects a direct DLQ inse
  const body={project:'fixture',channel:'telegram',eventId:'d'.repeat(64),priority:'transactional'};
  let metadata={'CF-sourceQueueName':'notify-async-transactional-staging','CF-sourceMessageId':sourceId,'CF-Content-Type':'json'};
  const read=createDlqRecordReader(config,'test-token',async(url,init)=>{
-  calls++;assert.equal(String(url),'https://api.cloudflare.com/client/v4/accounts/'+config.accountId+'/queues/'+queues[queue]+'/messages/peek');
+  calls++;const base='https://api.cloudflare.com/client/v4/accounts/'+config.accountId+'/queues/'+queues[queue];
+  if(String(url)===base)return Response.json({success:true,result:{queue_name:queue}});
+  assert.equal(String(url),base+'/messages/peek');
   assert.equal(init.method,'POST');assert.equal(init.redirect,'manual');assert.equal(init.headers.authorization,'Bearer test-token');assert.deepEqual(JSON.parse(init.body),{batch_size:10});
   return Response.json({success:true,result:{messages:[{id,body:JSON.stringify(body),metadata}]}});
  });
  assert.deepEqual(await read(queue,id),{id,queue,sourceQueue:'notify-async-transactional-staging',body});
  metadata={'CF-Content-Type':'json'};assert.equal(await read(queue,id),null);
- assert.equal(await read('other-queue',id),null);assert.equal(calls,2);
+ assert.equal(await read('other-queue',id),null);assert.equal(calls,4);
 });
