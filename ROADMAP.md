@@ -1,6 +1,6 @@
 # Trigenys Notify — Scalability & Platform Roadmap
 
-Date: 2026-12-02 | Status: proposed, pending prioritization and implementation
+Date: 2026-12-02 | Status: Phase 1 implementation and qualification; later phases proposed
 
 ## Vision
 
@@ -10,7 +10,7 @@ Evolve Notify from a shared operational notification gateway into a reliable mul
 
 The existing dispatch contracts, Telegram callback ownership, D1 receipts and channel-specific security remain authoritative. See [README](README.md), [shared channels](docs/reuse-and-channels.md) and [interactive Telegram](docs/telegram-interactive-dispatch.md). Complete the coordinated Xeption Telegram opt-in and live callback validation independently of this roadmap. No production activation is authorized by this document.
 
-All items below are proposed, not completed. Dependencies, throughput and cost targets require measurement. Preserve existing synchronous API semantics; any asynchronous 202 means durable acceptance into Notify, not provider acceptance or delivery. Version the new API and migrate consumers deliberately.
+Phase 1 progress is tracked against explicit acceptance criteria; unchecked items remain open even if a code slice has merged. Later phases are proposed. Dependencies, throughput and cost targets require measurement. Preserve existing synchronous API semantics; any asynchronous 202 means durable acceptance into Notify, not provider acceptance or delivery. Version the new API and migrate consumers deliberately.
 
 ## Phase 1 — Reliability Engineering (P0)
 
@@ -26,6 +26,20 @@ All items below are proposed, not completed. Dependencies, throughput and cost t
 - [ ] NTF-10 — Opt-in migration per product/channel, canary, rollback, regression checks, measured production readiness.
 
 Exit: staging tests prove recovery without silent loss, bounded concurrency, safe replay, critical/bulk separation and no unauthorized cross-tenant routing; existing integrations unchanged until coordinated cutover.
+
+### Phase 1 closure ledger (2026-12-02)
+
+See [remote qualification evidence](docs/phase1-closure-evidence.md), [load qualification](docs/async-load-resilience.md), [operator authorization](docs/async-operator-authorization.md), and [observability](docs/async-observability.md). No phase 2 work until phase 1 exit gates are satisfied.
+
+- NTF-01/02: baseline and ADR exist; actual cost/SLO measurements and producer rollback contracts still open.
+- NTF-03/04: durable Telegram intake and outbox, queue transport, initial staging and duplicate tests validated. Remote scheduler recovery and production deployment remain open.
+- NTF-05/06: tenant caps, lane isolation, Telegram shared budgets and concurrent D1 admission qualified; SMTP/WAHA protection and local deferral correction awaiting CI and remote qualification. Additional paths and provider limits open.
+- NTF-07: replay engine and remote batch qualification validated; actual privileged Auth/broker integration and audited resolution open.
+- NTF-08: D1/native broker metrics implemented, external independent alert delivery and historical usage/costs open.
+- NTF-09: simulated 300-job burst, real 12-job broker burst and real D1 admission contention qualified; sustained remote capacity and failure tests open.
+- NTF-10: blocked by the above gates; do not activate live async traffic.
+- Retention: terminal payload scrubbing and read-only retention preview verified; actual metadata purge requires durable dedup contract and approved policy.
+
 
 ## Phase 2 — Platform Engineering (P1)
 
