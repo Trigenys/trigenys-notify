@@ -1,4 +1,4 @@
-import {logAsyncHealth} from '../../src/core/async-observability.js';
+import {logAsyncHealth,logBrokerHealth} from '../../src/core/async-observability.js';
 import { verifyTelegramInitData, MiniAppError } from "../../src/telegram-auth.js";
 import miniappHtml from "../../web/miniapp.html";
 import { XeptionGateway, settingsFromEnv } from "../../src/xeption-gateway.js";
@@ -277,6 +277,7 @@ export default {
   scheduled(event:ScheduledController,env:Env,context:ExecutionContext):void{
     if(env.NOTIFY_ASYNC_ENABLED==='true'&&env.NOTIFY_DB&&env.NOTIFY_ASYNC_CRITICAL&&env.NOTIFY_ASYNC_TRANSACTIONAL&&env.NOTIFY_ASYNC_BULK){
       const queues:QueueBindings={critical:env.NOTIFY_ASYNC_CRITICAL,transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK};
+      context.waitUntil(logBrokerHealth(queues).catch(()=>{console.warn('notify.broker_health_unavailable');}));
       context.waitUntil(pumpAsyncOutbox(env.NOTIFY_DB,queues).then(stats=>{
         console.info('notify.async_pump',stats);
         return logAsyncHealth(env.NOTIFY_DB!);
