@@ -42,3 +42,15 @@ test('missing queue is reported rather than silently treated as empty',async()=>
   assert.equal(report.signals.length,6);
   assert.ok(report.signals.every(s=>s.code==='METRICS_UNAVAILABLE'));
 });
+
+test('native observation uses response-time clock for newly enqueued messages',async()=>{
+ let t=now;
+ const report=await inspectBroker(config,'fixture',async url=>{
+   const u=new URL(url);
+   if(u.searchParams.has('page'))return response(names.map((queue_name,i)=>({queue_name,queue_id:ids[i]})));
+   t=now+50;
+   return response({backlog_count:1,backlog_bytes:100,oldest_message_timestamp_ms:now+25});
+ },()=>t);
+ assert.equal(report.queues[0].oldestAgeMs,25);
+ assert.ok(!report.signals.some(x=>x.code==='OLDEST_AGE_UNKNOWN'));
+});
