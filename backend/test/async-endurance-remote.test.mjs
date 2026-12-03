@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createRemote,validateScope,validateBindings,nativeCounts,checkDlq} from '../scripts/async-endurance-remote.mjs';
+import {createRemote,validateScope,validateBindings,nativeCounts,checkDlq,readQualificationCounts} from '../scripts/async-endurance-remote.mjs';
 import {expectedNames} from '../scripts/async-broker-health.mjs';
 import {makeWave} from '../scripts/async-endurance.mjs';
 const config=JSON.parse(readFileSync(new URL('../wrangler.async-staging.jsonc',import.meta.url),'utf8'));
@@ -55,4 +55,20 @@ test('read-only plan, explicit activation, bounded fixture batch, owned cleanup'
  assert.equal(m.calls.filter(c=>c.p.endsWith('/messages/batch')).length,3);
  const cleanup=await a.cleanup();assert.equal(cleanup.owned,18);assert.equal(cleanup.disabled,true);assert.equal(m.getFlag(),'false');
  assert.ok(!m.calls.some(c=>/purge|ack|pull/.test(c.p)));
+});
+
+test('transient missing age is resampled without hiding missing counters or DLQ drift',async()=>{
+ const mk=(age,count=1,dlq=0)=>({queues:names.map((name,i)=>({name,priority:name.split('-')[2],dlq:name.endsWith('-dlq'),count:i===0?count:i===1?dlq:0,oldestAgeMs:i===0?age:0}))});
+ const baseline=nativeCounts(mk(0,0)),gaps=[];let calls=0,waits=0;
+ const result=await readQualificationCounts(async()=>mk(++calls===1?null:10),{baseline,wait:async ms=>{assert.equal(ms,1000);waits++;},onGap:g=>gaps.push(g)});
+ assert.equal(calls,2);assert.equal(waits,1);assert.equal(gaps.length,1);assert.equal(result[names[0]],1);
+ calls=0;
+ await assert.rejects(readQualificationCounts(async()=>{calls++;return mk(null)},{baseline,wait:async()=>{}}),/METRICS_AGE_UNKNOWN/);
+ assert.equal(calls,3);
+ calls=0;
+ await assert.rejects(readQualificationCounts(async()=>{calls++;return mk(null,1,1)},{baseline,wait:async()=>{}}),/DLQ_CHANGED/);
+ assert.equal(calls,1);
+ const bad=mk(null);bad.queues[0].unavailable=true;
+ await assert.rejects(readQualificationCounts(async()=>bad,{baseline,wait:async()=>{}}),/METRICS_INCOMPLETE/);
+ assert.equal(nativeCounts(mk(null),{requireAge:false})[names[0]],1);
 });
