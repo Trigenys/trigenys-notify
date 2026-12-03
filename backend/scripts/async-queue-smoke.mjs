@@ -123,6 +123,26 @@ try{
  assert.ok(!JSON.stringify(logs).includes('fixture-not-logged'));
 }finally{console.warn=originalWarn;}
 
+// Assert invocation-level evidence from the exact bundled handler. Use
+// intentionally failing D1 and non-network queue doubles; the separate
+// workerd tests below qualify actual native scheduled execution.
+const originalInfo=console.info;
+try{
+ const ticks=[];console.info=(message,fields)=>{if(message==='notify.async_pump_tick')ticks.push(fields);};
+ const scheduledTime=Date.now(),event={scheduledTime,cron:'* * * * *'};
+ await stagingHandler.scheduled(event,{NOTIFY_ASYNC_STAGING_ENABLED:'false'});
+ assert.equal(ticks.length,1);assert.equal(ticks[0].phase,'skipped');assert.equal(ticks[0].scheduledAt,scheduledTime);
+ const badDb={prepare(){throw Error('fixture-sensitive-raw-error');}};
+ const queue={async send(){throw Error('unexpected send');}};
+ await assert.rejects(stagingHandler.scheduled(event,{NOTIFY_ASYNC_STAGING_ENABLED:'until:'+(Date.now()+60000),
+   NOTIFY_DB:badDb,NOTIFY_ASYNC_CRITICAL:queue,NOTIFY_ASYNC_TRANSACTIONAL:queue,NOTIFY_ASYNC_BULK:queue}),/STAGING_ASYNC_PUMP_FAILED/);
+ assert.equal(ticks.length,3);assert.equal(ticks[1].phase,'started');assert.equal(ticks[2].phase,'finished');
+ assert.equal(ticks[2].outcome,'failed');assert.equal(ticks[1].tickId,ticks[2].tickId);
+ assert.notEqual(ticks[0].tickId,ticks[1].tickId);assert.ok(ticks[2].elapsedMs>=0);
+ assert.ok(!JSON.stringify(ticks).includes('fixture-sensitive-raw-error'));
+ console.log('Scheduler invocation evidence smoke passed: distinct IDs, skipped and failed ticks, no raw error.');
+}finally{console.info=originalInfo;}
+
 const scheduler=new Miniflare(convertV4MiniflareOptions({
   modules:true,script:bundle.outputFiles[0].text,
   compatibilityDate:'2026-10-20',compatibilityFlags:['nodejs_compat'],
