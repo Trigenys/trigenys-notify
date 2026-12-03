@@ -15,12 +15,12 @@ export function makeTrace(runId,slots=4){
    project,channel:'telegram',priority:'bulk',eventId:createHash('sha256').update(runId+':'+slot+':'+project+':'+i).digest('hex')
  })));
 }
-function checkRows(refs,rows,arrivals,at,objectiveMs){
+function checkRows(refs,rows,arrivals,at,objectiveMs,deadline){
  require(Array.isArray(rows)&&rows.length===refs.length&&new Set(rows.map(r=>r.event_id)).size===rows.length,'TRACE_LEDGER_MISMATCH');
  for(const r of rows){
    const f=refs.find(x=>x.eventId===r.event_id);
    const a=f&&arrivals.find(x=>x.refs.some(v=>v.eventId===f.eventId));
-   require(f&&a&&r.project===f.project&&r.priority===f.priority&&r.owned===1&&r.created_at_ms===a.startedAt&&
+   require(f&&a&&r.project===f.project&&r.channel===f.channel&&r.priority===f.priority&&r.owned===1&&r.created_at_ms===a.startedAt&&r.expires_at_ms===deadline&&
       ['pending','sending','accepted'].includes(r.state)&&Number.isInteger(r.attempts)&&r.attempts>=0&&r.attempts<=1&&validTime(r.updated_at_ms),'TRACE_LEDGER_MISMATCH');
    if(r.state==='accepted')require(r.attempts===1&&r.scrubbed===1&&r.tokenCleared===1&&r.publishCleared===1&&r.delivery_deadline_ms===null&&
       r.updated_at_ms>=a.startedAt&&r.updated_at_ms<=at,'TRACE_TERMINAL_FAILURE');
@@ -50,7 +50,7 @@ export async function runOpenTrace(port,{runId=randomUUID().replaceAll('-',''),s
  signal?.addEventListener('abort',cancel,{once:true});
  if(signal?.aborted)cancel();
  let report=null,firstError=null,done=false,rows=[];
- const stop=e=>{if(!firstError)firstError=safeCode(e);controller.abort();};
+ const stop=e=>{if(!firstError)firstError=s.aborted?'TRACE_CANCELLED':safeCode(e);controller.abort();};
  const check=deadline=>{require(!s.aborted,'TRACE_CANCELLED');require(clock()<deadline,'TRACE_DEADLINE');};
  try{
    require(!s.aborted,'TRACE_CANCELLED');
@@ -88,7 +88,7 @@ export async function runOpenTrace(port,{runId=randomUUID().replaceAll('-',''),s
          if(done&&arrivals.every(a=>a.status==='admitted')){
            const refs=arrivals.flatMap(a=>a.refs);
            rows=await port.observe(refs,s);check(deadline);
-           if(checkRows(refs,rows,arrivals,clock(),objectiveMs)&&await port.drained(s)){
+           if(checkRows(refs,rows,arrivals,clock(),objectiveMs,deadline)&&await port.drained(s)){
              await port.assertNoNewDlq(baseline,s);check(deadline);return;
            }
          }
