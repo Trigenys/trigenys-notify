@@ -64,7 +64,8 @@ export default {
     }
     const health=await Promise.allSettled([logAsyncHealth(env.NOTIFY_DB),logBrokerHealth(queues)]);
     console.info('notify.async_pump_tick',{...tick,phase:'finished',outcome:failed?'failed':'completed',
-      elapsedMs:Math.max(0,Date.now()-startedAt),healthFailed:health.filter(x=>x.status==='rejected').length});
+      elapsedMs:Math.max(0,Date.now()-startedAt),healthUnavailable:health[0].status==='rejected'||health[0].value===null,
+      brokerObservationIncomplete:health[1].status==='rejected'||health[1].value.lanes.some(l=>!l.available||l.oldestAgeMs===null)});
     // Preserve successful lanes and existing outbox retries; report partial or
     // total publication failure to the native scheduled invocation history.
     // Never expose raw D1 or broker exceptions.
