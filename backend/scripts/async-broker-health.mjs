@@ -47,7 +47,8 @@ export async function inspectBroker(config,token,http=fetch,clock=Date.now){
     try{
       if(!found.has(name))throw Error('QUEUE_NOT_FOUND');
       const body=await get('/'+found.get(name)+'/metrics');
-      return {name,priority,dlq,...normalizeMetrics(body.result,readTime())};
+      const metrics=normalizeMetrics(body.result,readTime());
+      return {name,priority,dlq,...metrics,oldestMessageTimestampMs:metrics.count>0&&metrics.oldestAgeMs!==null?body.result.oldest_message_timestamp_ms:null};
     }catch{return {name,priority,dlq,unavailable:true};}
   }));
   const signals=[];
