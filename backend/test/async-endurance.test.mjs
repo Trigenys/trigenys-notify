@@ -50,3 +50,10 @@ test('diagnostic warmup is bounded and cannot bypass terminal failures',async()=
  await assert.rejects(runEndurance(port,{runId:id,now:()=>t,wait:async ms=>{t+=ms},warmupPolicy:'diagnostic-warmed'}),/WAVE_DEADLINE/);
  assert.equal(t,1120000);
 });
+
+test('strict Critical deadline stops incomplete wave before slower lanes finish',()=>{
+ const refs=makeWave(id,0),rows=refs.map(x=>({event_id:x.eventId,priority:x.priority,state:'pending',attempts:0,scrubbed:0,updated_at_ms:1000}));
+ assert.equal(summarizeWave(refs,rows,1000,30999),null);
+ assert.throws(()=>summarizeWave(refs,rows,1000,31000),/WAVE_LATENCY_OBJECTIVE_FAILED/);
+ assert.equal(summarizeWave(refs,rows,1000,31000,{enforceLatency:false}),null);
+});
