@@ -79,6 +79,8 @@ function ref(row:PublishedRow):JobRef{return {project:row.project,channel:row.ch
  * A successful enqueue followed by a crash may enqueue twice; the delivery claim is authoritative. */
 export async function publishDue(db:NotifyDatabase,priority:AsyncPriority,queue:QueueProducer,now=Date.now(),limit=25){
   if(!priorities.has(priority)||!Number.isInteger(limit)||limit<1||limit>100)throw Error('INVALID_PUBLISH_LIMIT');
+  // Keep the explicit active-state predicate in the pressure subquery: it
+  // lets SQLite use the existing partial project/lane index (see hosted evidence).
   let published=0,failed=0;
   for(let i=0;i<limit;i++){
     const token=crypto.randomUUID();
@@ -87,6 +89,7 @@ export async function publishDue(db:NotifyDatabase,priority:AsyncPriority,queue:
         AND candidate.due_at_ms<=?2 AND candidate.publish_after_ms<=?2 AND candidate.expires_at_ms>?2
         ORDER BY (SELECT count(*) FROM notify_async_jobs AS active
           WHERE active.project=candidate.project AND active.priority=candidate.priority
+          AND active.state IN ('pending','sending')
           AND (active.state='sending' OR (active.state='pending' AND active.due_at_ms<=?2
             AND active.expires_at_ms>?2 AND active.publish_after_ms>?2))),
           candidate.due_at_ms,candidate.created_at_ms,candidate.rowid LIMIT 1)

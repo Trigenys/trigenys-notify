@@ -101,3 +101,20 @@ test('noisy tenant saturation preserves quiet tenant admission and critical rese
     assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE project='alpha' AND priority='critical'").get()?.n,1);
   }finally{close();}
 });
+
+test('publisher pressure query can use existing active project/lane partial index',async()=>{
+  const {db,close}=routingDb('0016');try{
+    for(const [project,n] of [['alpha',1],['alpha',2],['beta',1]] as const)await persistJob(db,job(project,n,'bulk'),now);
+    let selectionSql='';
+    const observedDb={...db,prepare(sql:string){
+      if(sql.includes('candidate.rowid')&&sql.includes('active.project=candidate.project'))selectionSql=sql;
+      return db.prepare(sql);
+    }};
+    const refs:JobRef[]=[];
+    assert.deepEqual(await publishDue(observedDb,'bulk',{async send(r){refs.push(r);}},now,2),{published:2,failed:0});
+    assert.deepEqual(refs.map(r=>r.project),['alpha','beta']);
+    assert.ok(selectionSql);
+    const plan=await db.prepare('EXPLAIN QUERY PLAN '+selectionSql).bind('bulk',now,'plan-only',now+60000).all<{detail:string}>();
+    assert.ok(plan.results.some(r=>r.detail.includes('active')&&r.detail.includes('idx_notify_async_active_project_lane')),JSON.stringify(plan.results));
+  }finally{close();}
+});
