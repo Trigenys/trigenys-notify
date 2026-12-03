@@ -28,7 +28,15 @@ function timedWindow(value:string|undefined,now=Date.now()):boolean{
 export default {
   fetch():Response{return new Response('Not found',{status:404});},
   async queue(batch:MessageBatch<unknown>,env:Env):Promise<void>{
-    if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true'&&!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED)){batch.retryAll({delaySeconds:60});return;}
+    if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true'&&!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED)){
+      // Diagnose an inactive invocation without exposing the activation value,
+      // reference body, event ID, recipient or credential. Behavior unchanged.
+      const value=env.NOTIFY_ASYNC_STAGING_ENABLED;
+      const reason=!value||value==='false'?'disabled':
+        /^until:[0-9]{13}$/.test(value)&&Number(value.slice(6))<=Date.now()?'expired':'invalid_window';
+      console.warn('notify.async_staging_inactive',{queue:batch.queue,batchSize:batch.messages.length,reason,retryDelaySeconds:60});
+      batch.retryAll({delaySeconds:60});return;
+    }
     const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,executeSynthetic);
     console.info('notify.async_batch',stats);
   },

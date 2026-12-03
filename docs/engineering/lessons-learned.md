@@ -91,3 +91,9 @@ Before risky work that resembles a known incident, search this file first.
 - Prevention: tests for rendering, strict validation, dropping contact fields on other types and the
   4096-byte limit with a 10-item order. Generalized lesson: a privacy default needs a documented,
   type-scoped exception path, and producers should send typed values, not parsed display strings.
+
+## 2026-12-03 — Cold staging activation is not proven by settings readback
+
+- Impact: repeat endurance warmup Critical missed 30s, no measured wave started; safe cleanup completed.
+- Observed: Critical invocation without batch stats; other lanes processed. Configuration propagation and 60s inactive retry are plausible but not yet established as cause.
+- Prevention: sanitized fixed inactive-branch diagnostic; retain strict cold objective; optional bounded warmed-only evidence is explicitly nonqualifying if cold misses. Never reclassify a failed cold gate as a release success. Stop before adding load if terminal integrity, DLQ or isolation fails.

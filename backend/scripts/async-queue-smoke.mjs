@@ -109,6 +109,20 @@ const {build}=await import('esbuild');
 const bundle=await build({entryPoints:['src/async-staging.ts'],bundle:true,
   platform:'neutral',format:'esm',write:false});
 assert.equal(bundle.outputFiles.length,1);
+// Exercise the inactive handler directly using its actual bundled code.
+const stagingHandler=(await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'))).default;
+const originalWarn=console.warn;
+try{
+ const logs=[];console.warn=(...args)=>logs.push(args);
+ for(const [value,reason] of [['false','disabled'],['until:'+(Date.now()-1000),'expired'],['until:bad','invalid_window']]){
+   let retry=null;
+   await stagingHandler.queue({queue:names.critical,messages:[{body:'fixture-not-logged'}],retryAll:options=>{retry=options;}},{NOTIFY_ASYNC_STAGING_ENABLED:value});
+   assert.deepEqual(retry,{delaySeconds:60});
+   assert.deepEqual(logs.at(-1),['notify.async_staging_inactive',{queue:names.critical,batchSize:1,reason,retryDelaySeconds:60}]);
+ }
+ assert.ok(!JSON.stringify(logs).includes('fixture-not-logged'));
+}finally{console.warn=originalWarn;}
+
 const scheduler=new Miniflare(convertV4MiniflareOptions({
   modules:true,script:bundle.outputFiles[0].text,
   compatibilityDate:'2026-10-20',compatibilityFlags:['nodejs_compat'],

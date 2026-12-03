@@ -26,3 +26,27 @@ test('rejects duplicate attempts, failed terminal, wrong IDs and missed latency 
   assert.throws(()=>summarizeWave(refs,[{...rows[0],...patch},...rows.slice(1)],1000,40000));
  }
 });
+
+test('diagnostic warmup retains a cold miss and never reports full qualification',async()=>{
+ let t=1000000,publication=0,wave=0;
+ const evidence=[];
+ const port={preflight:async()=>({}),assertReady:async()=>{},seed:async()=>{},publish:async()=>{publication=t;wave++;},
+ observe:async refs=>refs.map(x=>({event_id:x.eventId,priority:x.priority,state:t-publication>=(wave===1?60000:0)?'accepted':'pending',attempts:t-publication>=(wave===1?60000:0)?1:0,scrubbed:t-publication>=(wave===1?60000:0)?1:0,updated_at_ms:t})),
+ assertNoNewDlq:async()=>{},drained:async()=>true};
+ const report=await runEndurance(port,{runId:id,now:()=>t,wait:async ms=>{t+=ms},warmupPolicy:'diagnostic-warmed',onWave:x=>evidence.push(x)});
+ assert.equal(report.coldObjectivesMet,false);assert.equal(report.qualified,false);
+ assert.equal(report.warmup.lanes.find(x=>x.priority==='critical').p95Ms,60000);
+ assert.equal(report.waves.length,6);assert.equal(evidence.length,7);assert.ok(report.waves.every(x=>x.objectivesMet));
+ t=1000000;wave=0;
+ await assert.rejects(runEndurance(port,{runId:id,now:()=>t,wait:async ms=>{t+=ms}}),/WAVE_LATENCY_OBJECTIVE_FAILED/);
+ assert.equal(wave,1);
+ await assert.rejects(runEndurance(port,{mode:'local',warmupPolicy:'diagnostic-warmed'}),/INVALID_WARMUP_POLICY/);
+});
+test('diagnostic warmup is bounded and cannot bypass terminal failures',async()=>{
+ let t=1000000;
+ const port={preflight:async()=>({}),assertReady:async()=>{},seed:async()=>{},publish:async()=>{},
+ observe:async refs=>refs.map(x=>({event_id:x.eventId,priority:x.priority,state:'pending',attempts:0,scrubbed:0,updated_at_ms:t})),
+ assertNoNewDlq:async()=>{},drained:async()=>false};
+ await assert.rejects(runEndurance(port,{runId:id,now:()=>t,wait:async ms=>{t+=ms},warmupPolicy:'diagnostic-warmed'}),/WAVE_DEADLINE/);
+ assert.equal(t,1120000);
+});
