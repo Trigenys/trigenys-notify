@@ -167,6 +167,33 @@ try{
   await sleep(1200);
   assert.deepEqual((await rows()).results,observed,'second scheduled invocation must not replay terminal jobs');
   console.log('Scheduled recovery smoke passed: real workerd handler, missing publications recovered in all three lanes, expired job scrubbed, stale claim fenced, repeated tick safe.');
+  // Accelerated six-wave endurance on the same real workerd staging executor.
+  // This is not remote timing or a native DLQ metric qualification.
+  const {runEndurance,LANES}=await import('./async-endurance.mjs');
+  const ports=Object.fromEntries(await Promise.all(LANES.map(async p=>[p,await scheduler.getQueueProducer('NOTIFY_ASYNC_'+p.toUpperCase())])));
+  const active=async()=>Number((await db.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE state IN ('pending','sending')").first()).n);
+  const ready=async()=>{assert.equal(await active(),0);};
+  const report=await runEndurance({
+    preflight:async()=>{await ready();return {};},
+    assertReady:ready,
+    seed:async(refs,deadline)=>{
+      const at=Date.now();
+      await db.batch(refs.map(r=>db.prepare("INSERT INTO notify_async_jobs(project,channel,event_id,priority,payload_hash,sealed_payload,state,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms) VALUES('fixture','telegram',?1,?2,?3,'v1.test.AAAA.AAAA','pending',?4,?5,?4,?4,?4)").bind(r.eventId,r.priority,'a'.repeat(64),at,deadline)));
+    },
+    publish:async refs=>{
+      await Promise.all(LANES.map(async p=>{
+        for(const ref of refs.filter(r=>r.priority===p)){await ports[p].send(ref);await ports[p].send(ref);}
+      }));
+    },
+    observe:async refs=>(await db.prepare("SELECT event_id,priority,state,attempts,updated_at_ms,sealed_payload IS NULL AS scrubbed FROM notify_async_jobs WHERE event_id IN ("+refs.map(()=>'?').join(',')+")").bind(...refs.map(r=>r.eventId)).all()).results,
+    // Local emulator does not establish real broker/DLQ telemetry. The remote
+    // adapter must enforce all six native metrics; do not substitute this stub.
+    assertNoNewDlq:async()=>{},
+    drained:async()=>{if(await active()!==0)return false;await sleep(1200);return await active()===0;}
+  },{mode:'local'});
+  assert.equal(report.jobs,111);assert.equal(report.references,222);assert.equal(report.waves.length,6);
+  console.log('Accelerated local endurance (not remote): '+JSON.stringify(report));
+
 }finally{await scheduler.dispose();}
 
 // A missing schema makes a real workerd invocation fail if it reaches D1.
