@@ -15,6 +15,7 @@ function mock(native,batch){
    assert.equal(b.parameters.filters[1].value,'queue');
    const kind=b.parameters.filters[2].key==='$metadata.type'?'native':'batch';
    assert.equal(b.parameters.filters[2].value,kind==='native'?'cf-worker-event':'notify.async_batch');
+   assert.deepEqual(b.parameters.filters[3],{key:'$workers.scriptVersion.id',operation:'eq',type:'string',value:version});
    calls.push(b);
    const rows=(kind==='native'?native:batch)[counts[kind]++]??[];
    return Response.json({success:true,result:{run:{status:'COMPLETED',dry:true,accountId:ACCOUNT,timeframe:{from,to}},events:{events:rows}}});
@@ -41,4 +42,11 @@ test('scope mismatch, repeated cursor and invalid pin fail closed',async()=>{
  await assert.rejects(readConsumerEvidence({...options,http:mock([[n],[n]],[]).http}),/TELEMETRY_CURSOR_REPEATED/);
  const m=mock([],[]);await assert.rejects(readConsumerEvidence({...options,version:'',http:m.http}),/INVALID_EVIDENCE_INPUT/);
  assert.equal(m.calls.length,0);
+});
+
+test('foreign version cannot consume or pass a pinned telemetry page',async()=>{
+ const foreign=event('native','n1');foreign.$workers.scriptVersion.id='other-version';
+ await assert.rejects(readConsumerEvidence({...options,http:mock([[foreign]],[]).http}),/TELEMETRY_SCOPE_OR_SHAPE_INVALID/);
+ const m=mock([],[[{...event('batch','b1'),$workers:{...event('batch','b1').$workers,scriptVersion:{id:'other-version'}}}]]);
+ await assert.rejects(readConsumerEvidence({...options,http:m.http}),/TELEMETRY_SCOPE_OR_SHAPE_INVALID/);
 });
