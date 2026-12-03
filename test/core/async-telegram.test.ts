@@ -156,3 +156,47 @@ test('actual provider boundary: provider accepted but receipt write failed remai
    assert.equal(calls,1);
  }finally{close();}
 });
+
+test('authenticated v2 tenant isolation preserves status, idempotency and admission under noisy tenant saturation',async()=>{
+ const {db,sqlite,close}=routingDb('0016');try{
+  const refs:JobRef[]=[],e=env(db,refs),otherKey='Q'.repeat(48),other='fixture-quiet-a';
+  const tenantBase='https://notify.example/v2/dispatch/'+other+'/telegram';
+  Object.assign(e,{TELEGRAM_FIXTURE_QUIET_A_INGEST_KEY:otherKey,
+   NOTIFY_ASYNC_TELEGRAM_PROJECTS_JSON:JSON.stringify({xeption:true,[other]:true}),
+   TELEGRAM_PROJECTS_JSON:JSON.stringify({
+    xeption:{enabled:true,ingestKeySecret:'XEPTION_NOTIFY_INGEST_KEY',botTokenSecret:'TELEGRAM_BOT_TOKEN',callbackPrefixes:['nav:lpb_attach']},
+    [other]:{enabled:true,botTokenSecret:'TELEGRAM_BOT_TOKEN',callbackPrefixes:['nav:lpb_attach']}
+   })});
+  const quiet={...event,project:other};
+  assert.equal((await dispatchAsyncTelegram(post(quiet,key,tenantBase),e,now)).status,401);
+  assert.equal((await dispatchAsyncTelegram(post(quiet,otherKey,base),e,now)).status,401);
+  assert.equal((await dispatchAsyncTelegram(post(event,otherKey,tenantBase),e,now)).status,400);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM notify_async_jobs').get()?.n,0);
+  // Hold work in the durable outbox: the recording producer never consumes.
+  // Real v2 admission, not direct SQL inserts; all requests use synthetic keys.
+  const noisy=Array.from({length:91},(_,i)=>({...event,id:(i+1).toString(16).padStart(64,'0')}));
+  for(let i=0;i<90;i+=10){
+   const res=await Promise.all(noisy.slice(i,i+10).map(body=>dispatchAsyncTelegram(post(body),e,now)));
+   assert.ok(res.every(r=>r.status===202));
+  }
+  const rejected=await dispatchAsyncTelegram(post(noisy[90]),e,now);
+  assert.equal(rejected.status,429);assert.equal(rejected.headers.get('retry-after'),'60');
+  assert.equal((await rejected.json() as {error:string}).error,'ASYNC_CAPACITY_EXCEEDED');
+  assert.equal((await dispatchAsyncTelegram(post(noisy[0]),e,now)).status,202);
+  assert.equal((await dispatchAsyncTelegram(post({...noisy[0],message:{...event.message,text:'changed'}}),e,now)).status,409);
+  const shared={...quiet,id:noisy[0].id};
+  assert.equal((await dispatchAsyncTelegram(get(otherKey,tenantBase+'/'+shared.id),e,now)).status,404);
+  assert.equal((await dispatchAsyncTelegram(post(shared,otherKey,tenantBase),e,now)).status,202);
+  assert.equal((await dispatchAsyncTelegram(get(key,tenantBase+'/'+shared.id),e,now)).status,401);
+  assert.equal((await dispatchAsyncTelegram(get(otherKey,base+'/'+shared.id),e,now)).status,401);
+  const claim=await claimDelivery(db,{project:other,channel:'telegram',eventId:shared.id,priority:'transactional'},now);assert.ok(claim);
+  let calls=0;const http=(async()=>{calls++;return Response.json({ok:true,result:{message_id:42}});}) as typeof fetch;
+  const outcome=await executeAsyncTelegram(claim,e,http,now);assert.equal(outcome.kind,'accepted');
+  assert.equal(await finishDelivery(db,claim,outcome,now),'accepted');assert.equal(calls,1);
+  const a=await dispatchAsyncTelegram(get(key,base+'/'+shared.id),e,now),b=await dispatchAsyncTelegram(get(otherKey,tenantBase+'/'+shared.id),e,now);
+  assert.equal((await a.json() as {state:string}).state,'pending');assert.equal((await b.json() as {state:string}).state,'accepted');
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE project='xeption' AND state='pending'").get()?.n,90);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM notify_async_jobs').get()?.n,91);
+  assert.doesNotMatch(JSON.stringify(sqlite.prepare('SELECT * FROM notify_async_jobs').all()),/123456789|Synthetic test/);
+ }finally{close();}
+});
