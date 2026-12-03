@@ -36,3 +36,23 @@ test('invalid phase accounting, missing samples and inconsistent wall timing rem
  assert.equal(correlateConsumerTiming([d,native()],opts).invocations[0].timing.status,'no_samples');
  assert.throws(()=>correlateConsumerTiming([],{...opts,to:from+3600001}),/INVALID_EVIDENCE_INPUT/);
 });
+
+test('only the pinned legacy version may omit counters; missing values remain unknown',()=>{
+ const legacy='6bf4f137-244b-4987-b804-fb35083075a6';
+ const a=app(),n=native();delete a.source.staleReconciled;delete a.source.contended;delete a.source.phaseTiming;
+ assert.equal(correlateConsumerTiming([a,n],opts).counts.invalid,1);
+ for(const e of [a,n])e.$workers.scriptVersion.id=legacy;
+ const report=correlateConsumerTiming([a,n],{...opts,version:legacy});
+ assert.equal(report.counts.correlated,1);assert.equal(report.invocations[0].counterSchema,'LEGACY_PINNED');
+ assert.equal(report.invocations[0].staleReconciled,null);assert.equal(report.invocations[0].contended,null);
+ assert.equal(report.invocations[0].timing.status,'not_instrumented');
+ a.source.contended=-1;assert.equal(correlateConsumerTiming([a,n],{...opts,version:legacy}).counts.invalid,1);
+});
+test('sample interval counts retain unknown and sampled observations without claiming coverage',()=>{
+ const a=app(),n=native();a.sampleInterval=2;n.sampleInterval=1;
+ const r=correlateConsumerTiming([a,n],opts);
+ assert.deepEqual(r.sampling,{unit:1,sampled:1,unknown:0,invalid:0});assert.equal(r.coverage,'VISIBLE_SAMPLE_ONLY');
+ delete a.sampleInterval;assert.equal(correlateConsumerTiming([a,n],opts).sampling.unknown,1);
+ a.sampleInterval=0;const bad=correlateConsumerTiming([a,n],opts);
+ assert.equal(bad.sampling.invalid,1);assert.equal(bad.counts.invalid,1);
+});
