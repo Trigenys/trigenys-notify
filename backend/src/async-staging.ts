@@ -40,8 +40,18 @@ export default {
     const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,executeSynthetic);
     console.info('notify.async_batch',stats);
   },
-  async scheduled(_event:ScheduledController,env:Env):Promise<void>{
-    if(!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED))return;
+  async scheduled(event:ScheduledController,env:Env):Promise<void>{
+    const startedAt=Date.now();
+    // Correlate a specific invocation even when the same nominal tick is retried.
+    // Never log activation values, raw errors, job identifiers or payloads.
+    const tickId=crypto.randomUUID();
+    const scheduledAt=Number.isSafeInteger(event.scheduledTime)&&event.scheduledTime>0?event.scheduledTime:null;
+    const tick={tickId,scheduledAt,startedAt};
+    if(!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED,startedAt)){
+      console.info('notify.async_pump_tick',{...tick,phase:'skipped',reason:'inactive_window'});
+      return;
+    }
+    console.info('notify.async_pump_tick',{...tick,phase:'started'});
     const queues={critical:env.NOTIFY_ASYNC_CRITICAL,transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK};
     let failed=false;
     try{
@@ -52,7 +62,10 @@ export default {
       failed=true;
       console.warn('notify.async_pump_unavailable');
     }
-    await Promise.allSettled([logAsyncHealth(env.NOTIFY_DB),logBrokerHealth(queues)]);
+    const health=await Promise.allSettled([logAsyncHealth(env.NOTIFY_DB),logBrokerHealth(queues)]);
+    console.info('notify.async_pump_tick',{...tick,phase:'finished',outcome:failed?'failed':'completed',
+      elapsedMs:Math.max(0,Date.now()-startedAt),healthUnavailable:health[0].status==='rejected'||health[0].value===null,
+      brokerObservationIncomplete:health[1].status==='rejected'||health[1].value.lanes.some(l=>!l.available||l.oldestAgeMs===null)});
     // Preserve successful lanes and existing outbox retries; report partial or
     // total publication failure to the native scheduled invocation history.
     // Never expose raw D1 or broker exceptions.
