@@ -272,6 +272,26 @@ try{
   assert.deepEqual(await multiRows(),multi);
   console.log('Multi-tenant staging smoke passed: 8 accepted, one explicitly denied, shared event ID isolated, repeated refs fenced; no real provider.');
 
+
+  // Reuse the finite independent arrival driver through the real local
+  // scheduled handler and workerd broker, with no external provider.
+  const {runOpenTrace}=await import('./async-open-trace.mjs');
+  const traceReport=await runOpenTrace({
+    preflight:async()=>{await ready();return {};},
+    seed:async(refs,{startedAt,deadline})=>{
+      await db.batch(refs.map(r=>db.prepare("INSERT INTO notify_async_jobs(project,channel,event_id,priority,payload_hash,sealed_payload,state,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms) VALUES(?1,'telegram',?2,'bulk',?2,'v1.test.AAAA.AAAA','pending',?3,?4,?3,?3,?3)").bind(r.project,r.eventId,startedAt,deadline)));
+    },
+    pump:run,
+    observe:async refs=>(await db.prepare("SELECT project,channel,event_id,priority,state,attempts,created_at_ms,expires_at_ms,updated_at_ms,payload_hash=event_id AS owned,sealed_payload IS NULL AS scrubbed,delivery_token IS NULL AS tokenCleared,publish_token IS NULL AS publishCleared,delivery_deadline_ms FROM notify_async_jobs WHERE event_id IN ("+refs.map(()=>'?').join(',')+")").bind(...refs.map(r=>r.eventId)).all()).results,
+    // Local emulator does not establish native DLQ telemetry.
+    assertNoNewDlq:async()=>{},
+    drained:async()=>{if(await active()!==0)return false;await sleep(1200);return await active()===0;}
+  },{slots:4,intervalMs:1500,maxLatenessMs:1000,pumpIntervalMs:500,budgetMs:30000});
+  assert.equal(traceReport.qualified,true,JSON.stringify(traceReport));
+  assert.equal(traceReport.acceptedJobs,16);assert.equal(traceReport.missedSlots,0);
+  assert.deepEqual(traceReport.tenants.map(t=>t.count),[12,2,2]);
+  console.log('Finite local open trace passed (not remote native Cron/DLQ qualification): '+JSON.stringify(traceReport));
+
   console.log('Accelerated local endurance (not remote): '+JSON.stringify(report));
 
 }finally{await scheduler.dispose();}
