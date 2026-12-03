@@ -25,7 +25,7 @@ function validateTiming(t){
  * No summation across invocations or inference of historical root cause. */
 export function correlateConsumerTiming(events,{from,to,version}={}){
  if(!integer(from)||!integer(to)||from>=to||to-from>3600000||!identifier(version)||!Array.isArray(events)||events.length>2000)throw Error('INVALID_EVIDENCE_INPUT');
- const groups=new Map(),seen=new Set();
+ const groups=new Map(),seen=new Map();
  let outOfScope=0,invalidEvents=0;
  for(const e of events){
    const m=e?.$metadata,w=e?.$workers;
@@ -35,8 +35,9 @@ export function correlateConsumerTiming(events,{from,to,version}={}){
    if(native&&app||!identifier(m.id)||!identifier(m.requestId)||!integer(e.timestamp)||e.timestamp<from||e.timestamp>to){invalidEvents++;continue;}
    const group=groups.get(m.requestId)??{native:[],app:[],invalid:false};
    groups.set(m.requestId,group);
-   if(seen.has(m.id)||w.truncated!==false){group.invalid=true;invalidEvents++;continue;}
-   seen.add(m.id);
+   if(seen.has(m.id)){group.invalid=true;seen.get(m.id).invalid=true;invalidEvents++;continue;}
+   seen.set(m.id,group);
+   if(w.truncated!==false){group.invalid=true;invalidEvents++;continue;}
    group[native?'native':'app'].push(e);
  }
  const counts={correlated:0,incomplete:0,conflicting:0,invalid:0};
