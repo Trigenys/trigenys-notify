@@ -44,7 +44,7 @@ export async function runCronProbe(port,{execute=false,now=Date.now,wait=sleep,o
   if(attempted)try{cleanup=await port.remove(plan.cron,baseline);}catch{cleanup={restored:false};}
  }
  const observedSkip=observed?.retrieval==='VISIBLE_RESULTS_EXHAUSTED'&&observed.ticks.some(x=>x.status==='skipped'&&x.scheduledAt===plan.target&&x.startedAt>=plan.target&&x.startedAt<=plan.stop&&x.scriptVersion===baseline.version);
- return {status:cleanup?.restored!==true?'CLEANUP_UNVERIFIED':error?'INTERRUPTED':observedSkip?'NATIVE_SKIP_OBSERVED':'NOT_OBSERVED',plan,baseline,observed,error,cleanup};
+ return {status:attempted&&cleanup?.restored!==true?'CLEANUP_UNVERIFIED':error?'INTERRUPTED':observedSkip?'NATIVE_SKIP_OBSERVED':'NOT_OBSERVED',plan,baseline,observed,error,cleanup};
 }
 export function createCronProbePort(token,{http=fetch}={}){
  check(typeof token==='string'&&token.trim(),'CLOUDFLARE_API_TOKEN_REQUIRED');
