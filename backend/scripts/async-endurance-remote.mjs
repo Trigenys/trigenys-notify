@@ -94,7 +94,8 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
    require(initial&&baseline&&queues&&!lease,'PLAN_REQUIRED');
    // Re-read immediately before mutation; never overwrite unrelated bindings.
    const latest=await settings('false');
-   require(empty(await counts())&&await active()===0,'STAGING_NOT_IDLE');
+   const current=await counts();checkDlq(current,baseline);
+   require(empty(current)&&await active()===0,'STAGING_NOT_IDLE');
    lease='until:'+(now()+WINDOW);
    // Record intent before PATCH so a lost response can be reconciled in cleanup.
    await patch(latest.map(b=>b.name===FLAG?{...b,text:lease}:b));
@@ -111,15 +112,16 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
    await assertLease();
    require(refs.length<=18&&owned.size+refs.length<=111&&deadline<Number(lease.slice(6))&&deadline>now(),'FIXTURE_BUDGET');
    for(const r of refs)require(r.project==='fixture'&&r.channel==='telegram'&&LANES.includes(r.priority)&&/^[a-f0-9]{64}$/.test(r.eventId)&&!owned.has(r.eventId),'INVALID_FIXTURE');
-   // Each ID must be absent before it becomes eligible for cleanup ownership.
-   for(const r of refs){
-     const collision=await query("SELECT event_id FROM notify_async_jobs WHERE project='fixture' AND channel='telegram' AND event_id=?1 UNION ALL SELECT event_id FROM notify_async_dedup_archive WHERE project='fixture' AND channel='telegram' AND event_id=?1",[r.eventId]);
-     require(collision.length===0,'FIXTURE_COLLISION');
-   }
+   // Bound SQL variables below D1's 100-parameter limit. Precheck all IDs
+   // before seeding; register intent before each insert to handle lost replies.
+   const ids=refs.map(r=>r.eventId),slots=ids.map(()=>'?').join(',');
+   const collision=await query("SELECT event_id FROM notify_async_jobs WHERE project='fixture' AND channel='telegram' AND event_id IN ("+slots+") UNION ALL SELECT event_id FROM notify_async_dedup_archive WHERE project='fixture' AND channel='telegram' AND event_id IN ("+slots+")",[...ids,...ids]);
+   require(collision.length===0,'FIXTURE_COLLISION');
    const at=now();
-   for(const r of refs){
-     owned.set(r.eventId,{...r,at,deadline});
-     await query("INSERT INTO notify_async_jobs(project,channel,event_id,priority,payload_hash,sealed_payload,state,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms) VALUES('fixture','telegram',?1,?2,?3,'v1.test.AAAA.AAAA','pending',?4,?5,?4,?4,?4)",[r.eventId,r.priority,r.eventId,at,deadline]);
+   for(let i=0;i<refs.length;i+=4){
+     const chunk=refs.slice(i,i+4);
+     for(const r of chunk)owned.set(r.eventId,{...r,at,deadline});
+     await query("INSERT INTO notify_async_jobs(project,channel,event_id,priority,payload_hash,sealed_payload,state,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms) VALUES "+chunk.map(()=>"('fixture','telegram',?,?,?,'v1.test.AAAA.AAAA','pending',?,?,?,?,?)").join(','),chunk.flatMap(r=>[r.eventId,r.priority,r.eventId,at,deadline,at,at,at]));
    }
  }
  async function publish(refs){
@@ -146,7 +148,12 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
    const current=s.bindings.find(b=>b.name===FLAG)?.text;
    if(current==='false'&&owned.size===0){lease=null;return {disabled:true,owned:0};}
    validateBindings(s.bindings,lease);
-   for(const r of owned.values())await query("UPDATE notify_async_jobs SET state='expired',sealed_payload=NULL,publish_token=NULL,updated_at_ms=?5 WHERE project='fixture' AND channel='telegram' AND event_id=?1 AND payload_hash=?1 AND created_at_ms=?2 AND expires_at_ms=?3 AND priority=?4 AND state='pending' AND attempts=0",[r.eventId,r.at,r.deadline,r.priority,now()]);
+   const fixtures=[...owned.values()];
+   for(let i=0;i<fixtures.length;i+=12){
+     const chunk=fixtures.slice(i,i+12);
+     const predicates=chunk.map(()=>"(event_id=? AND payload_hash=? AND created_at_ms=? AND expires_at_ms=? AND priority=?)").join(' OR ');
+     await query("UPDATE notify_async_jobs SET state='expired',sealed_payload=NULL,publish_token=NULL,updated_at_ms=? WHERE project='fixture' AND channel='telegram' AND state='pending' AND attempts=0 AND ("+predicates+")",[now(),...chunk.flatMap(r=>[r.eventId,r.eventId,r.at,r.deadline,r.priority])]);
+   }
    const end=now()+30000;
    let c=await counts(),n=await active();
    while((!empty(c)||n!==0)&&now()<end){await wait(2000);c=await counts();n=await active();}
