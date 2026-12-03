@@ -105,7 +105,24 @@ export function correlate(first,second){
        Number.isSafeInteger(a.oldestBrokerAt)&&a.oldestBrokerAt>0&&a.oldestBrokerAt===b.oldestBrokerAt)
       signals.push({priority,code:'SUSPECTED_BROKER_STALL',ageMs:b.oldestAgeMs});
   }
-  return {observedAt:second.observedAt,elapsedMs:elapsed,queueActiveBoth:first.queueActive&&second.queueActive,pumpActiveBoth:first.pumpActive&&second.pumpActive,signals};
+  // An empty signal array does not certify scheduler health: absence of
+  // eligible work, propagation and incomplete observations are distinct.
+  const scheduler=assessScheduler(first,second,signals);
+  return {observedAt:second.observedAt,elapsedMs:elapsed,queueActiveBoth:first.queueActive&&second.queueActive,pumpActiveBoth:first.pumpActive&&second.pumpActive,scheduler,signals};
+}
+
+export function assessScheduler(first,second,signals){
+  if(!first.queueActive&&!second.queueActive)return {status:'inactive'};
+  if(first.queueActive!==second.queueActive||first.activationDeadline!==second.activationDeadline||
+     first.pumpActive!==second.pumpActive||first.pumpUnscheduled!==second.pumpUnscheduled)return {status:'configuration_changed'};
+  if(signals.some(s=>s.code==='OBSERVATION_INCOMPLETE'))return {status:'observation_incomplete'};
+  if(!second.pumpActive)return {status:second.pumpUnscheduled?'unscheduled':'manual_only'};
+  const x=first.pumpTiming,y=second.pumpTiming;
+  if(!x||!y||x.cron!==y.cron||x.revision!==y.revision||x.periodMs!==y.periodMs)return {status:'observation_incomplete'};
+  if(first.eligibilityObservedAt<x.readyAt)return {status:'propagating',readyAt:x.readyAt};
+  if(signals.some(s=>s.code==='SUSPECTED_OUTBOX_STALL'))return {status:'suspected_stall'};
+  if(second.lanes.every(l=>l.due===0))return {status:'no_eligible_work'};
+  return {status:'observing'};
 }
 
 async function main(){
@@ -117,7 +134,7 @@ async function main(){
     const second=await sample(config,token);
     const report=correlate(first,second);
     console.log(JSON.stringify({...report,brokerSignals:second.brokerSignals},null,2));
-    process.exitCode=report.signals.some(x=>x.code==='OBSERVATION_INCOMPLETE')?1:report.signals.length?2:0;
+    process.exitCode=report.signals.some(x=>x.code==='OBSERVATION_INCOMPLETE')||['observation_incomplete','configuration_changed'].includes(report.scheduler.status)?1:report.signals.length?2:0;
   }catch{console.error('notify.stall_observation_unavailable');process.exitCode=1;}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();
