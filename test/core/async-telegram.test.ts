@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {routingDb} from '../support/notify-db.js';
 import {dispatchAsyncTelegram,executeAsyncTelegram,type AsyncTelegramEnv} from '../../src/core/async-telegram.js';
 import {dispatchTelegram} from '../../src/core/telegram-dispatch.js';
-import {claimDelivery,finishDelivery,type JobRef} from '../../src/core/async-outbox.js';
+import {claimDelivery,finishDelivery,reconcileJobs,type JobRef} from '../../src/core/async-outbox.js';
+import {consumeAsyncBatch,ASYNC_QUEUE_NAMES,type QueueMessage} from '../../src/core/async-queue-transport.js';
 const now=Date.parse('2026-12-02T09:00:00Z');
 const key='K'.repeat(48);
 const event={version:1,project:'xeption',id:'a'.repeat(64),occurredAt:new Date(now).toISOString(),
@@ -79,4 +80,79 @@ test('rollback intake pause denies new v2 POSTs while existing status and execut
     const outcome=await executeAsyncTelegram(claim,paused,http,now);assert.equal(outcome.kind,'accepted');
     assert.equal(await finishDelivery(db,claim,outcome,now),'accepted');assert.equal(calls,1);
   }finally{close();}
+});
+
+/** Exercise the actual async intake, encrypted payload, queue consumer, v1
+ * receipt path and Telegram adapter together. Only the network is injected. */
+function providerFixture(db:NonNullable<AsyncTelegramEnv['NOTIFY_DB']>,ttl=3600000){
+ const e=env(db);const body={...event,expiresAt:new Date(now+ttl).toISOString()};
+ const submit=()=>dispatchAsyncTelegram(post(body),e,now);
+ async function deliver(http:typeof fetch,time=now,executionEnv=e){
+   const actions:string[]=[];
+   const messages:QueueMessage[]=[0,1].map(()=>({body:ref,ack(){actions.push('ack');},retry(opts){actions.push('retry:'+opts?.delaySeconds);}}));
+   const stats=await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.transactional,messages},
+     claim=>executeAsyncTelegram(claim,executionEnv,http,time),()=>time);
+   return {actions,stats};
+ }
+ return {e,body,submit,deliver};
+}
+test('actual provider boundary: confirmed 429 waits for due time, retries once, and shares accepted receipt with v1',async()=>{
+ const {db,sqlite,close}=routingDb('0016');try{
+   const f=providerFixture(db);assert.equal((await f.submit()).status,202);
+   let calls=0;const http=(async()=>{calls++;return calls===1?Response.json({ok:false,error_code:429,parameters:{retry_after:120}},{status:429}):Response.json({ok:true,result:{message_id:42}});}) as typeof fetch;
+   const initial=await f.deliver(http);assert.deepEqual(initial.actions,['ack','ack']);assert.equal(calls,1);
+   const pending=sqlite.prepare('SELECT state,attempts,due_at_ms,sealed_payload FROM notify_async_jobs').get()!;
+   assert.equal(pending.state,'pending');assert.equal(pending.attempts,1);assert.ok(pending.sealed_payload);
+   const due=Number(pending.due_at_ms);assert.ok(due>=now+120000&&due<now+130000);
+   assert.deepEqual((await f.deliver(http,due-1)).actions,['ack','ack']);assert.equal(calls,1);
+   assert.deepEqual((await f.deliver(http,due)).actions,['ack','ack']);assert.equal(calls,2);
+   const terminal=sqlite.prepare('SELECT state,attempts,sealed_payload FROM notify_async_jobs').get()!;
+   assert.equal(terminal.state,'accepted');assert.equal(terminal.attempts,2);assert.equal(terminal.sealed_payload,null);
+   assert.equal((await dispatchTelegram(post(f.body,key,'https://notify.example/v1/dispatch/xeption/telegram'),f.e,http,due)).status,202);
+   await f.deliver(http,due+1);assert.equal(calls,2);
+ }finally{close();}
+});
+test('actual provider boundary: ambiguous responses and network failure never resend via v1 or v2',async()=>{
+ const cases:[string,()=>Promise<Response>][]=[
+   ['timeout',async()=>{throw Error('network');}],
+   ['server error',async()=>Response.json({ok:false,error_code:500},{status:500})],
+   ['invalid 429',async()=>Response.json({ok:false,error_code:500},{status:429})],
+   ['invalid success receipt',async()=>Response.json({ok:true,result:{}})],
+   ['redirect',async()=>new Response(null,{status:307,headers:{location:'https://untrusted.example/'}})]
+ ];
+ for(const [label,response] of cases){
+   const {db,sqlite,close}=routingDb('0016');try{
+     const f=providerFixture(db);assert.equal((await f.submit()).status,202,label);
+     let calls=0;const http=(async()=>{calls++;return response();}) as typeof fetch;
+     const result=await f.deliver(http);assert.deepEqual(result.actions,['ack','ack'],label);assert.equal(result.stats.uncertain,1,label);
+     const row=sqlite.prepare('SELECT state,attempts,sealed_payload FROM notify_async_jobs').get()!;
+     assert.deepEqual({...row},{state:'uncertain',attempts:1,sealed_payload:null},label);
+     await f.deliver(http,now+120000);
+     assert.equal((await dispatchTelegram(post(f.body,key,'https://notify.example/v1/dispatch/xeption/telegram'),f.e,http,now+120000)).status,503,label);
+     assert.equal(calls,1,label);
+   }finally{close();}
+ }
+});
+test('actual provider boundary: Retry-After beyond event expiry scrubs instead of scheduling an unsafe resend',async()=>{
+ const {db,sqlite,close}=routingDb('0016');try{
+   const f=providerFixture(db,90000);assert.equal((await f.submit()).status,202);
+   let calls=0;const http=(async()=>{calls++;return Response.json({ok:false,error_code:429,parameters:{retry_after:180}},{status:429});}) as typeof fetch;
+   await f.deliver(http);const row=sqlite.prepare('SELECT state,attempts,sealed_payload FROM notify_async_jobs').get()!;
+   assert.deepEqual({...row},{state:'expired',attempts:1,sealed_payload:null});
+   await reconcileJobs(db,now+180000);await f.deliver(http,now+180000);assert.equal(calls,1);
+ }finally{close();}
+});
+test('actual provider boundary: provider accepted but receipt write failed remains unresolved without resending',async()=>{
+ const {db,sqlite,close}=routingDb('0016');try{
+   const f=providerFixture(db);assert.equal((await f.submit()).status,202);
+   const broken={...db,prepare(sql:string){if(sql.includes('UPDATE notify_telegram_deliveries SET state='))throw Error('simulated receipt write failure');return db.prepare(sql);}};
+   let calls=0;const http=(async()=>{calls++;return Response.json({ok:true,result:{message_id:42}});}) as typeof fetch;
+   const result=await f.deliver(http,now,{...f.e,NOTIFY_DB:broken});assert.equal(result.stats.uncertain,1);
+   const row=sqlite.prepare('SELECT state,attempts,sealed_payload FROM notify_async_jobs').get()!;
+   assert.deepEqual({...row},{state:'uncertain',attempts:1,sealed_payload:null});
+   assert.equal(sqlite.prepare('SELECT state FROM notify_telegram_deliveries').get()?.state,'sending');
+   await f.deliver(http,now+120000);
+   assert.equal((await dispatchTelegram(post(f.body,key,'https://notify.example/v1/dispatch/xeption/telegram'),f.e,http,now+120000)).status,503);
+   assert.equal(calls,1);
+ }finally{close();}
 });
