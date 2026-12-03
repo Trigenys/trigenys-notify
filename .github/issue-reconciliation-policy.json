@@ -1,0 +1,8 @@
+{
+  "repository": "Trigenys/trigenys-notify",
+  "reviewerIds": [
+    86088743
+  ],
+  "ciWorkflow": ".github/workflows/ci.yml",
+  "mergeDrivenImplementation": true
+}
