@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import {sample,correlate} from '../scripts/async-stall-diagnostics.mjs';
 import {expectedNames} from '../scripts/async-broker-health.mjs';
 const config=JSON.parse(readFileSync(new URL('../wrangler.async-staging.jsonc',import.meta.url),'utf8'));
@@ -28,7 +29,7 @@ test('real API shape adapter only uses isolated SELECT and read-only metric/sett
    const u=new URL(url);calls.push({u,init});assert.equal(u.hostname,'api.cloudflare.com');assert.equal(init.redirect,'manual');
    if(u.pathname.endsWith('/query')){
      assert.equal(init.method,'POST');const b=JSON.parse(init.body);
-     assert.match(b.sql,/^SELECT /);assert.deepEqual(b.params,[now]);
+     assert.match(b.sql,/^SELECT /);assert.match(b.sql,/publish_after_ms<=\?1/);assert.match(b.sql,/min\(max\(due_at_ms,publish_after_ms\)\)/);assert.deepEqual(b.params,[now]);
      return response([{success:true,results:[{priority:'critical',due:3,oldestDue:now-40000}]}]);
    }
    assert.equal(init.method??'GET','GET');
@@ -40,4 +41,34 @@ test('real API shape adapter only uses isolated SELECT and read-only metric/sett
  assert.equal(result.active,true);assert.equal(result.lanes[0].due,3);assert.equal(result.lanes[0].backlog,0);assert.equal(calls.length,9);
  assert.doesNotMatch(JSON.stringify(result),/fixture/);
  await assert.rejects(sample({...config,d1_databases:[{binding:'NOTIFY_DB',database_id:'production'}]},'fixture',http,now),/INVALID_STAGING_CONFIG/);
+});
+
+test('actual SQLite excludes deferred publication and measures eligibility from the later deadline',async()=>{
+ const db=new DatabaseSync(':memory:');
+ try{
+  db.exec("CREATE TABLE notify_async_jobs(priority TEXT,state TEXT,due_at_ms INTEGER,publish_after_ms INTEGER,expires_at_ms INTEGER)");
+  const insert=db.prepare("INSERT INTO notify_async_jobs VALUES(?,?,?,?,?)");
+  insert.run('critical','pending',now-90000,now+10000,now+100000);
+  insert.run('critical','pending',now-80000,now-1000,now+100000);
+  insert.run('critical','pending',now-90000,now-90000,now-1);
+  insert.run('critical','accepted',now-90000,now-90000,now+100000);
+  const names=expectedNames(config);
+  const http=async(url,init)=>{
+    const u=new URL(url);
+    const response=result=>Response.json({success:true,result});
+    if(u.pathname.endsWith('/query')){
+      const b=JSON.parse(init.body);
+      return response([{success:true,results:db.prepare(b.sql).all({'?1':b.params[0]})}]);
+    }
+    if(u.pathname.endsWith('/settings'))return response({bindings:[{name:'NOTIFY_DB',type:'d1',id:config.d1_databases[0].database_id},{name:'NOTIFY_ASYNC_STAGING_ENABLED',type:'plain_text',text:'true'}]});
+    if(u.searchParams.has('page'))return response(names.map((queue_name,i)=>({queue_name,queue_id:(i+1).toString(16).padStart(32,'0')})));
+    return response({backlog_count:0,backlog_bytes:0,oldest_message_timestamp_ms:0});
+  };
+  const a=await sample(config,'fixture',http,now);
+  assert.equal(a.lanes[0].due,1);
+  assert.equal(a.lanes[0].oldestDue,now-1000);
+  const b=await sample(config,'fixture',http,now+30000);
+  assert.equal(b.lanes[0].due,2);
+  assert.equal(correlate(a,b).signals.length,0);
+ }finally{db.close();}
 });
