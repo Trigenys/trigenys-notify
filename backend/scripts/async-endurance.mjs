@@ -33,6 +33,7 @@ export function summarizeWave(refs,rows,publishedAt,observedAt,{enforceLatency=t
    if(terminal.has(r.state)&&(r.state!=='accepted'||r.attempts!==1||r.scrubbed!==1||
       r.updated_at_ms<publishedAt||r.updated_at_ms>observedAt))fail('WAVE_TERMINAL_FAILURE');
  }
+ if(enforceLatency&&rows.some(r=>r.state==='accepted'?r.updated_at_ms-publishedAt>THRESHOLDS[r.priority]:observedAt-publishedAt>=THRESHOLDS[r.priority]))fail('WAVE_LATENCY_OBJECTIVE_FAILED');
  if(rows.some(r=>r.state!=='accepted'))return null;
  return LANES.map(priority=>{
    const ms=rows.filter(r=>r.priority===priority).map(r=>r.updated_at_ms-publishedAt).sort((a,b)=>a-b);

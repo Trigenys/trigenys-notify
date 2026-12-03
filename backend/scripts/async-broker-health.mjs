@@ -20,7 +20,9 @@ export function normalizeMetrics(raw,now){
   const age=raw.backlog_count===0?0:raw.oldest_message_timestamp_ms>0&&raw.oldest_message_timestamp_ms<=now?now-raw.oldest_message_timestamp_ms:null;
   return {count:raw.backlog_count,bytes:raw.backlog_bytes,oldestAgeMs:age};
 }
-export async function inspectBroker(config,token,http=fetch,now=Date.now()){
+export async function inspectBroker(config,token,http=fetch,clock=Date.now){
+  const now=typeof clock==='function'?clock():clock;
+  const readTime=typeof clock==='function'?clock:()=>clock;
   if(typeof token!=='string'||!token.trim())throw Error('CLOUDFLARE_API_TOKEN_REQUIRED');
   const names=expectedNames(config);
   const base='https://api.cloudflare.com/client/v4/accounts/'+config.account_id+'/queues';
@@ -45,7 +47,7 @@ export async function inspectBroker(config,token,http=fetch,now=Date.now()){
     try{
       if(!found.has(name))throw Error('QUEUE_NOT_FOUND');
       const body=await get('/'+found.get(name)+'/metrics');
-      return {name,priority,dlq,...normalizeMetrics(body.result,now)};
+      return {name,priority,dlq,...normalizeMetrics(body.result,readTime())};
     }catch{return {name,priority,dlq,unavailable:true};}
   }));
   const signals=[];

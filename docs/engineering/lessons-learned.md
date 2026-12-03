@@ -97,3 +97,9 @@ Before risky work that resembles a known incident, search this file first.
 - Impact: repeat endurance warmup Critical missed 30s, no measured wave started; safe cleanup completed.
 - Observed: Critical invocation without batch stats; other lanes processed. Configuration propagation and 60s inactive retry are plausible but not yet established as cause.
 - Prevention: sanitized fixed inactive-branch diagnostic; retain strict cold objective; optional bounded warmed-only evidence is explicitly nonqualifying if cold misses. Never reclassify a failed cold gate as a release success. Stop before adding load if terminal integrity, DLQ or isolation fails.
+
+## 2026-12-03 — Incomplete broker age must not prevent safe teardown
+
+- Impact: a remote warmup stopped on unknown native age, and initial cleanup could not finish because it reused the strict age gate. Subsequent readback proved drain and disabled staging; no new DLQ or real sends.
+- Cause: coupled qualification and cleanup telemetry predicates; exact remote failing raw response unavailable. Request-start timestamps can also misclassify newly published messages as future-dated.
+- Prevention: response-time observations, bounded read-only age resampling with explicit gap logs and persistent failure, strict counter/DLQ gates, count-only cleanup with verified zero backlog. Do not classify partial warmup as endurance success.
