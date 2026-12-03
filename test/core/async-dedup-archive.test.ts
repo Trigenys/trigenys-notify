@@ -43,3 +43,24 @@ test('legacy Telegram cannot reintroduce an archived event with refreshed timest
   assert.equal((await dispatchTelegram(req,env,http,now)).status,409);assert.equal(calls,0);
  }finally{close();}
 });
+
+test('preview and compaction honor the same longer retention horizon and exact boundary',async()=>{
+ const {db,sqlite,close}=routingDb('0016');try{
+  const {previewAsyncRetention,RETENTION_DAY_MS}=await import('../../src/core/async-retention.js');
+  const cutoff=now-60*RETENTION_DAY_MS;
+  const insert=sqlite.prepare(`INSERT INTO notify_async_jobs(project,channel,event_id,priority,payload_hash,sealed_payload,state,attempts,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms) VALUES('fixture','telegram',?,'transactional',?,NULL,'accepted',1,?,?,?,?,?)`);
+  for(const [id,updated,expiry] of [[1,cutoff,cutoff],[2,cutoff+1,cutoff],[3,cutoff,cutoff+1]]){
+    insert.run(job(id).eventId,'b'.repeat(64),cutoff-3600000,expiry,cutoff-3600000,cutoff-3600000,updated);
+  }
+  const policy={terminalDays:60,auditDays:120};
+  assert.equal((await previewAsyncRetention(db,now)).jobs.terminalCandidates,3);
+  assert.equal((await previewAsyncRetention(db,now,policy)).jobs.terminalCandidates,1);
+  await assert.rejects(compactResolvedJobs(db,now,50,{terminalDays:29,auditDays:90}),/INVALID_RETENTION_POLICY/);
+  await assert.rejects(compactResolvedJobs(db,now,50,{terminalDays:60,auditDays:59}),/INVALID_RETENTION_POLICY/);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM notify_async_jobs').get()?.n,3);
+  assert.deepEqual(await compactResolvedJobs(db,now,50,policy),{compacted:1});
+  assert.equal((await archivedJob(db,'fixture','telegram',job(1).eventId))?.state,'accepted');
+  assert.equal((await previewAsyncRetention(db,now,policy)).jobs.terminalCandidates,0);
+  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM notify_async_jobs').get()?.n,2);
+ }finally{close();}
+});

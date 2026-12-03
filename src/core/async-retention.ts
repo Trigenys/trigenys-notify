@@ -2,15 +2,19 @@ import type {NotifyDatabase} from './group-routing.js';
 export const RETENTION_DAY_MS=86400000;
 export const PROPOSED_RETENTION={terminalDays:30,auditDays:90} as const;
 export interface RetentionPolicy {terminalDays:number;auditDays:number;}
+/** One cutoff calculation for preview and bounded compaction. A longer
+ * approved retention horizon must not be shortened by a fixed default. */
+export function retentionCutoffs(now:number,policy:RetentionPolicy=PROPOSED_RETENTION){
+  if(!policy||!Number.isSafeInteger(now)||!Number.isInteger(policy.terminalDays)||!Number.isInteger(policy.auditDays)||
+    policy.terminalDays<30||policy.auditDays<90||policy.auditDays<policy.terminalDays||
+    policy.auditDays>3650||now<policy.auditDays*RETENTION_DAY_MS)throw Error('INVALID_RETENTION_POLICY');
+  return {terminalBefore:now-policy.terminalDays*RETENTION_DAY_MS,auditBefore:now-policy.auditDays*RETENTION_DAY_MS};
+}
 /** Read-only capacity and lifecycle assessment. No deletion or scheduled side
  * effects. Minimum windows are preliminary; producer idempotency contracts
  * must be ratified before an actual purge can be enabled. */
 export async function previewAsyncRetention(db:NotifyDatabase,now=Date.now(),policy:RetentionPolicy=PROPOSED_RETENTION){
-  if(!Number.isSafeInteger(now)||!Number.isInteger(policy.terminalDays)||!Number.isInteger(policy.auditDays)||
-    policy.terminalDays<30||policy.auditDays<90||policy.auditDays<policy.terminalDays||
-    policy.auditDays>3650||now<policy.auditDays*RETENTION_DAY_MS)throw Error('INVALID_RETENTION_POLICY');
-  const terminalBefore=now-policy.terminalDays*RETENTION_DAY_MS;
-  const auditBefore=now-policy.auditDays*RETENTION_DAY_MS;
+  const {terminalBefore,auditBefore}=retentionCutoffs(now,policy);
   const jobs=await db.prepare(`SELECT
     count(*) AS total,
     coalesce(sum(CASE WHEN j.state IN ('pending','sending') THEN 1 ELSE 0 END),0) AS active,
