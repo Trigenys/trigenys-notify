@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {fileURLToPath} from 'node:url';
 import {createRemote,validateScope,validateBindings,nativeCounts,checkDlq,readQualificationCounts} from '../scripts/async-endurance-remote.mjs';
 import {expectedNames} from '../scripts/async-broker-health.mjs';
 import {makeWave} from '../scripts/async-endurance.mjs';
@@ -92,10 +94,10 @@ test('interrupted run inspection is read-only and cannot establish qualification
 
 const traceId='b'.repeat(32);
 const traceRows=makeTrace(traceId,2);
-const bundle=await build({entryPoints:[new URL('../../src/core/async-outbox.ts',import.meta.url).pathname],bundle:true,format:'esm',platform:'neutral',write:false});
+const bundle=await build({entryPoints:[fileURLToPath(new URL('../../src/core/async-outbox.ts',import.meta.url))],bundle:true,format:'esm',platform:'neutral',write:false});
 const {publishDue}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 function traceMock({wrongPin=false,highUsage=false,lostSeed=false,wrongDlq=false,drift=false}={}){
- let current=structuredClone(bindings),dep='fixture-deployment';const calls=[],ledger=[],sent=[];
+ let current=structuredClone(bindings),dep='fixture-deployment';const calls=[],ledger=[],sent=[],selectionStatements=[];
  const response=result=>Response.json({success:true,result});
  const http=async(url,init)=>{
    const u=new URL(url),p=u.pathname,method=init.method??'GET';calls.push({p,method});
@@ -127,6 +129,7 @@ function traceMock({wrongPin=false,highUsage=false,lostSeed=false,wrongDlq=false
          ledger.push({project,event_id,channel:'telegram',priority:'bulk',owned:Number(event_id===payload_hash),created_at_ms,expires_at_ms,updated_at_ms:created_at_ms,state:'pending',attempts:0,scrubbed:0,publishCleared:1,tokenCleared:1,delivery_deadline_ms:null});}
        if(lostSeed)throw Error('lost response');
      }else if(sql.startsWith('UPDATE notify_async_jobs SET publish_token=?3')){
+       selectionStatements.push({sql,params:structuredClone(params)});
        assert.match(sql,/candidate.channel='telegram'/);assert.match(sql,/json_each\(\?5\)/);
        const scope=JSON.parse(params[4]);assert.ok(scope.every(s=>traceRows.flat().some(r=>s===r.project+':'+r.eventId)));
        const r=ledger.find(x=>x.state==='pending'&&scope.includes(x.project+':'+x.event_id));if(r)result=[{project:r.project,channel:r.channel,event_id:r.event_id,priority:r.priority}];
@@ -146,7 +149,7 @@ function traceMock({wrongPin=false,highUsage=false,lostSeed=false,wrongDlq=false
    throw Error('unexpected endpoint '+p);
  };
  const a=createRemote(config,'fixture',{http,now:()=>now,trace:{runId:traceId,slots:2,publishDue,expectedDeployment:{id:wrongPin?'wrong':'fixture-deployment',version:'fixture-version'},expectedDlq:{critical:0,transactional:0,bulk:0}}});
- return {a,calls,ledger,sent,getFlag:()=>current.find(b=>b.name===flag).text,drift:()=>{dep='new-deployment';}};
+ return {a,calls,ledger,sent,selectionStatements,getFlag:()=>current.find(b=>b.name===flag).text,drift:()=>{dep='new-deployment';}};
 }
 test('trace mode reuses scope and leases, real bundled publisher constrained to exact fixture SQL',async()=>{
  const m=traceMock(),plan=await m.a.plan();
@@ -176,4 +179,48 @@ test('ambiguous seed response or deployment drift cannot qualify automatic clean
  assert.match(m.getFlag(),/^until:/);
  const n=traceMock();await n.a.plan();await n.a.enable();n.drift();
  await assert.rejects(n.a.cleanup(),/DEPLOYMENT_DRIFT/);assert.match(n.getFlag(),/^until:/);
+});
+
+
+test('captured trace selection SQL enforces tenant, channel and event ownership on real migrated SQLite',async()=>{
+ const m=traceMock();await m.a.plan();await m.a.enable();
+ const ctx={startedAt:now,deadline:now+100000,signal:new AbortController().signal};
+ await m.a.tracePort.seed(traceRows[0],ctx);await m.a.tracePort.pump(ctx.signal);
+ assert.equal(m.selectionStatements.length,4);
+ const sqlite=new DatabaseSync(':memory:');
+ try{
+   sqlite.exec('PRAGMA foreign_keys=ON');
+   const dir=new URL('../migrations/',import.meta.url);
+   for(const name of readdirSync(dir).filter(n=>n.endsWith('.sql')).sort())sqlite.exec(readFileSync(new URL(name,dir),'utf8'));
+   const insert=sqlite.prepare("INSERT INTO notify_async_jobs(project,channel,event_id,priority,payload_hash,sealed_payload,state,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms) VALUES(?,?,?,'bulk',?,'v1.test.AAAA.AAAA','pending',?,?,?,?,?)");
+   const add=(project,channel,eventId,at)=>insert.run(project,channel,eventId,eventId,at,ctx.deadline,at,at,at);
+   const owned=traceRows[0];
+   for(const r of owned)add(r.project,r.channel,r.eventId,now);
+   // Older foreign candidates would win a plain FIFO tie. Same IDs in
+   // another tenant or channel must not receive the publication lease.
+   const foreign=[
+     ['fixture-other','telegram',owned[0].eventId],
+     [owned[0].project,'email',owned[0].eventId],
+     ['fixture-quiet-b','telegram','e'.repeat(64)]
+   ];
+   for(const [p,ch,id] of foreign)add(p,ch,id,now-10000);
+   const read=(p,ch,id)=>({...sqlite.prepare('SELECT * FROM notify_async_jobs WHERE project=? AND channel=? AND event_id=?').get(p,ch,id)});
+   const before=foreign.map(r=>read(...r));
+   const selected=[];
+   for(const {sql,params} of m.selectionStatements){
+     const statement=sqlite.prepare(sql.replace(/\?(\d+)/g,':p$1'));
+     const values=Object.fromEntries(params.map((v,i)=>['p'+(i+1),v]));
+     const result=statement.get(values);
+     assert.ok(result);
+     assert.ok(owned.some(r=>r.project===result.project&&r.channel===result.channel&&r.eventId===result.event_id));
+     selected.push(result.event_id);
+   }
+   assert.equal(new Set(selected).size,4);
+   assert.deepEqual(new Set(selected),new Set(owned.map(r=>r.eventId)));
+   assert.deepEqual(foreign.map(r=>read(...r)),before);
+   const {sql,params}=m.selectionStatements[0];
+   const statement=sqlite.prepare(sql.replace(/\?(\d+)/g,':p$1'));
+   assert.equal(statement.get(Object.fromEntries(params.map((v,i)=>['p'+(i+1),v]))),undefined);
+   assert.deepEqual(foreign.map(r=>read(...r)),before);
+ }finally{sqlite.close();}
 });
