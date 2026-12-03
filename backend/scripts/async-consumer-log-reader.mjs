@@ -4,7 +4,7 @@ import {correlateConsumerTiming} from './async-consumer-timing-evidence.mjs';
 // correlation, instrumentation coverage and historical causal inference.
 export async function readConsumerEvidence({version,token,from,to,http=fetch,now=Date.now,pageSize=100,maxPages=10}={}){
  if(typeof version!=='string'||!version||version.length>128)throw Error('INVALID_EVIDENCE_INPUT');
- const common={token,from,to,http,now,pageSize,maxPages};
+ const common={version,token,from,to,http,now,pageSize,maxPages};
  const native=await readStagingTelemetry({...common,kind:'consumerNative'});
  const batch=await readStagingTelemetry({...common,kind:'consumerBatch'});
  const report=correlateConsumerTiming([...native.records,...batch.records],{from,to,version});
