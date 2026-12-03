@@ -1,5 +1,6 @@
 import type {NotifyDatabase} from './group-routing.js';
 import type {AsyncChannel,AsyncPriority,AsyncState} from './async-outbox.js';
+import {retentionCutoffs,RETENTION_DAY_MS,PROPOSED_RETENTION,type RetentionPolicy} from './async-retention.js';
 export interface ArchivedJob {
   state:AsyncState;payload_hash:string;priority:AsyncPriority;expires_at_ms:number;updated_at_ms:number;
 }
@@ -20,15 +21,15 @@ export async function hasResolvedAsyncFence(db:NotifyDatabase,project:string,cha
     UNION ALL SELECT event_id FROM notify_async_jobs WHERE project=?1 AND channel=?2 AND event_id=?3
     AND state IN ('accepted','uncertain','dead','expired') LIMIT 1`).bind(project,channel,eventId).first();
 }
-export const ARCHIVE_MIN_AGE_MS=30*86400000;
+export const ARCHIVE_MIN_AGE_MS=PROPOSED_RETENTION.terminalDays*RETENTION_DAY_MS;
 /** Internal bounded compaction only, no cron or public endpoint. The SQL trigger
  * atomically retains the dedup fence and rejects deletion of protected rows.
  * Caller must authorize the operation and use the approved policy; audit and
  * uncertain rows are deliberately excluded. No automatic deletion of fences. */
-export async function compactResolvedJobs(db:NotifyDatabase,now=Date.now(),limit=50){
+export async function compactResolvedJobs(db:NotifyDatabase,now=Date.now(),limit=50,policy:RetentionPolicy=PROPOSED_RETENTION){
   if(!Number.isSafeInteger(now)||now<ARCHIVE_MIN_AGE_MS||!Number.isInteger(limit)||limit<1||limit>100)throw Error('INVALID_COMPACTION');
+  const {terminalBefore:cutoff}=retentionCutoffs(now,policy);
   if(!await archiveAvailable(db))throw Error('ARCHIVE_MIGRATION_REQUIRED');
-  const cutoff=now-ARCHIVE_MIN_AGE_MS;
   const r=await db.prepare(`DELETE FROM notify_async_jobs WHERE rowid IN (
     SELECT j.rowid FROM notify_async_jobs j WHERE j.state IN ('accepted','dead','expired') AND j.sealed_payload IS NULL
       AND j.updated_at_ms<=?1 AND j.expires_at_ms<=?1
