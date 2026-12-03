@@ -16,21 +16,38 @@ export async function executeSynthetic(claim:DeliveryClaim):Promise<DeliveryOutc
   if(claim.project!=='fixture'||claim.channel!=='telegram')return {kind:'dead'};
   return {kind:'accepted'};
 }
+// Keep the existing five bindings. Manual queue smoke can still use "true";
+// scheduled qualification requires a short, explicit UTC epoch deadline.
+// A forgotten temporary trigger cannot keep publishing after the window.
+const MAX_QUALIFICATION_WINDOW_MS=45*60*1000;
+function timedWindow(value:string|undefined,now=Date.now()):boolean{
+  if(!value||!/^until:[0-9]{13}$/.test(value))return false;
+  const deadline=Number(value.slice(6));
+  return Number.isSafeInteger(deadline)&&deadline>now&&deadline-now<=MAX_QUALIFICATION_WINDOW_MS;
+}
 export default {
   fetch():Response{return new Response('Not found',{status:404});},
   async queue(batch:MessageBatch<unknown>,env:Env):Promise<void>{
-    if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true'){batch.retryAll({delaySeconds:60});return;}
+    if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true'&&!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED)){batch.retryAll({delaySeconds:60});return;}
     const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,executeSynthetic);
     console.info('notify.async_batch',stats);
   },
   async scheduled(_event:ScheduledController,env:Env):Promise<void>{
-    if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true')return;
+    if(!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED))return;
+    const queues={critical:env.NOTIFY_ASYNC_CRITICAL,transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK};
+    let failed=false;
     try{
-      const stats=await pumpAsyncOutbox(env.NOTIFY_DB,{critical:env.NOTIFY_ASYNC_CRITICAL,
-        transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK});
+      const stats=await pumpAsyncOutbox(env.NOTIFY_DB,queues);
       console.info('notify.async_pump',stats);
-    }catch{console.warn('notify.async_pump_unavailable');}
-    await Promise.all([logAsyncHealth(env.NOTIFY_DB),logBrokerHealth({critical:env.NOTIFY_ASYNC_CRITICAL,
-      transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK})]);
+      failed=stats.lanes.some(lane=>'error' in lane||lane.failed>0);
+    }catch{
+      failed=true;
+      console.warn('notify.async_pump_unavailable');
+    }
+    await Promise.allSettled([logAsyncHealth(env.NOTIFY_DB),logBrokerHealth(queues)]);
+    // Preserve successful lanes and existing outbox retries; report partial or
+    // total publication failure to the native scheduled invocation history.
+    // Never expose raw D1 or broker exceptions.
+    if(failed)throw Error('STAGING_ASYNC_PUMP_FAILED');
   }
 } satisfies ExportedHandler<Env>;
