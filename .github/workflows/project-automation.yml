@@ -60,9 +60,9 @@ jobs:
       issues: write
       pull-requests: read
       actions: read
-    uses: EagleFox31/appfactory-project-automation/.github/workflows/reusable-merge-issue-reconciliation.yml@b484aae2d986c779e5b99cb7a5dc1fd7b0d7e187
+    uses: EagleFox31/appfactory-project-automation/.github/workflows/reusable-merge-issue-reconciliation.yml@e8a83cbfd30d8477d210b6cdcb92c46e168fd6d9
     with:
-      appfactory_ref: b484aae2d986c779e5b99cb7a5dc1fd7b0d7e187
+      appfactory_ref: e8a83cbfd30d8477d210b6cdcb92c46e168fd6d9
       ci_run: ${{ github.event.workflow_run.id }}
 
   sync-merged-issue:
