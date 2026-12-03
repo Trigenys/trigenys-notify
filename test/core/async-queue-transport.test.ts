@@ -107,3 +107,33 @@ test('live topology does not consume staging queues',async()=>{
     assert.deepEqual(right.actions,['ack']);assert.equal(calls,1);
   }finally{close();}
 });
+
+test('abandoned bulk claim cannot block the lane after its lease; no scheduler or replay needed',async()=>{
+  const {db,sqlite,close}=routingDb('0016');try{
+    const {claimDelivery,finishDelivery}=await import('../../src/core/async-outbox.js');
+    const a={...base,priority:'bulk' as const},b={...a,eventId:'b'.repeat(64)},other={...base,priority:'critical' as const,eventId:'c'.repeat(64)};
+    for(const r of [a,b,other])await put(db,r);
+    const held=await claimDelivery(db,a,now),otherHeld=await claimDelivery(db,other,now);assert.ok(held);assert.ok(otherHeld);
+    let calls=0;const exec=async()=>{calls++;return {kind:'accepted' as const};};
+    const early=message(b);early.msg.attempts=3;
+    const before=await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.bulk,messages:[early.msg]},exec,()=>now+1000);
+    assert.deepEqual(early.actions,['retry:61']);assert.equal(calls,0);assert.equal(before.contended,1);assert.equal(before.staleReconciled,0);
+    const due=message(b),old=message(a);
+    const after=await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.bulk,messages:[due.msg,old.msg]},exec,()=>now+62000);
+    assert.deepEqual(due.actions,['ack']);assert.deepEqual(old.actions,['ack']);assert.equal(calls,1);assert.equal(after.staleReconciled,1);
+    assert.equal(await finishDelivery(db,held,{kind:'accepted'},now+63000),null);
+    const rows=sqlite.prepare('SELECT event_id,state,attempts,sealed_payload FROM notify_async_jobs ORDER BY event_id').all();
+    assert.deepEqual(rows.map(x=>[x.state,x.attempts,x.sealed_payload===null]),[['uncertain',1,true],['accepted',1,true],['sending',1,false]]);
+  }finally{close();}
+});
+test('consumer reports bounded failure phase without raw exceptions or blind resend',async()=>{
+  const {db,sqlite,close}=routingDb('0016');try{
+    await put(db);const m=message(base);
+    const broken={...db,prepare(sql:string){if(sql.includes('SET state=?6,due_at_ms=?7'))throw Error('private-failure-data');return db.prepare(sql);}};
+    let calls=0;const report=await consumeAsyncBatch(broken,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[m.msg]},async()=>{calls++;return {kind:'accepted'};},()=>now);
+    assert.equal(report.failures.finish,1);assert.equal(report.failures.claim,0);assert.deepEqual(m.actions,['retry:60']);assert.equal(calls,1);
+    assert.doesNotMatch(JSON.stringify(report),/private-failure-data/);
+    assert.equal(sqlite.prepare('SELECT state FROM notify_async_jobs').get()?.state,'sending');
+    const duplicate=message(base);await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[duplicate.msg]},async()=>{calls++;return {kind:'accepted'};},()=>now+1000);assert.equal(calls,1);
+  }finally{close();}
+});
