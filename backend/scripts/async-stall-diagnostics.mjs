@@ -6,7 +6,7 @@ import {expectedNames, inspectBroker, THRESHOLDS} from './async-broker-health.mj
 const priorities=Object.keys(THRESHOLDS);
 const MIN_INTERVAL=30000, MAX_INTERVAL=120000;
 const databaseId='6b9f0fb8-84fd-4d6f-b7fe-0a1b264b54ad';
-const sql="SELECT priority,count(*) AS due,min(due_at_ms) AS oldestDue FROM notify_async_jobs WHERE state='pending' AND due_at_ms<=?1 AND expires_at_ms>?1 GROUP BY priority";
+const sql="SELECT priority,count(*) AS due,min(max(due_at_ms,publish_after_ms)) AS oldestDue FROM notify_async_jobs WHERE state='pending' AND due_at_ms<=?1 AND publish_after_ms<=?1 AND expires_at_ms>?1 GROUP BY priority";
 const validCount=n=>Number.isSafeInteger(n)&&n>=0;
 
 export async function sample(config,token,http=fetch,now=Date.now()){
