@@ -253,6 +253,24 @@ for(const [mode,value,expectSuccess] of [
     let successful=false;
     try{successful=(await worker.scheduled({cron:'* * * * *'})).outcome==='ok';}catch{}
     assert.equal(successful,expectSuccess,'scheduled activation/failure: '+mode);
+     if(mode==='active-with-missing-schema'){
+       // Recover the same real workerd instance rather than replace the handler.
+       const db=await isolated.getD1Database('NOTIFY_DB');
+       for(const file of (await readdir('migrations')).filter(f=>f.endsWith('.sql')).sort()){
+         await db.batch(migrationStatements(await readFile('migrations/'+file,'utf8')).map(s=>db.prepare(s)));
+       }
+       const at=Date.now(),id='9'.repeat(64);
+       await db.prepare("INSERT INTO notify_async_jobs(project,channel,event_id,priority,payload_hash,sealed_payload,state,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms) VALUES('fixture','telegram',?1,'critical',?1,'v1.test.AAAA.AAAA','pending',?2,?3,?2,?2,?2)").bind(id,at,at+120000).run();
+       assert.equal((await worker.scheduled({cron:'* * * * *'})).outcome,'ok');
+       const read=()=>db.prepare("SELECT state,attempts,sealed_payload FROM notify_async_jobs WHERE event_id=?1").bind(id).first();
+       let row;const deadline=Date.now()+20000;
+       do{row=await read();if(row?.state==='accepted')break;await sleep(100);}while(Date.now()<deadline);
+       assert.deepEqual({...row},{state:'accepted',attempts:1,sealed_payload:null});
+       assert.equal((await worker.scheduled({cron:'* * * * *'})).outcome,'ok');
+       await sleep(1200);
+       assert.deepEqual(await read(),row);
+       console.log('Scheduled failure/recovery smoke passed: same real workerd handler recovers after D1 schema restoration; one acceptance, no replay.');
+     }
   }finally{await isolated.dispose();}
 }
 console.log('Scheduled window smoke passed: manual-only, expired, invalid, oversized and disabled windows inert; active D1 failure observable.');
