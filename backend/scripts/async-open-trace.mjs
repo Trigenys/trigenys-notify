@@ -28,6 +28,20 @@ function checkRows(refs,rows,arrivals,at,objectiveMs,deadline){
  }
  return rows.every(r=>r.state==='accepted');
 }
+// Pure plan validation, shared by local execution and read-only review.
+// No remote activation, credentials or control-plane operations.
+export function describeTrace({runId,slots=4,intervalMs=4000,maxLatenessMs=2000,pumpIntervalMs=1000,budgetMs=180000,objectiveMs=THRESHOLDS.bulk}={}){
+ const trace=makeTrace(runId,slots);
+ require(Number.isInteger(intervalMs)&&intervalMs>=250&&intervalMs<=60000&&
+   Number.isInteger(maxLatenessMs)&&maxLatenessMs>=0&&maxLatenessMs<intervalMs&&
+   Number.isInteger(pumpIntervalMs)&&pumpIntervalMs>=100&&pumpIntervalMs<=10000&&
+   Number.isInteger(budgetMs)&&budgetMs>(slots-1)*intervalMs+maxLatenessMs&&budgetMs<=900000&&
+   Number.isInteger(objectiveMs)&&objectiveMs>=1&&objectiveMs<=THRESHOLDS.bulk,'INVALID_TRACE_LIMITS');
+ return {runId,slots,intervalMs,maxLatenessMs,pumpIntervalMs,budgetMs,objectiveMs,
+   jobs:trace.flat().length,arrivalSpanMs:(slots-1)*intervalMs,
+   tenants:projects.map(project=>({project,jobs:trace.flat().filter(r=>r.project===project).length}))};
+}
+
 /** Schedule independently of consumer completion. A single admission lane
  * deliberately refuses catch-up bursts after a missed slot. Every planned
  * slot is accounted for, including cancellation and ambiguous port failures.
@@ -36,12 +50,8 @@ function checkRows(refs,rows,arrivals,at,objectiveMs,deadline){
 export async function runOpenTrace(port,{runId=randomUUID().replaceAll('-',''),slots=4,intervalMs=4000,
  maxLatenessMs=2000,pumpIntervalMs=1000,budgetMs=180000,objectiveMs=THRESHOLDS.bulk,
  now=Date.now,wait=(ms,signal)=>sleep(ms,undefined,{signal}),signal,onEvidence=()=>{}}={}){
+ describeTrace({runId,slots,intervalMs,maxLatenessMs,pumpIntervalMs,budgetMs,objectiveMs});
  const trace=makeTrace(runId,slots);
- require(Number.isInteger(intervalMs)&&intervalMs>=250&&intervalMs<=60000&&
-   Number.isInteger(maxLatenessMs)&&maxLatenessMs>=0&&maxLatenessMs<intervalMs&&
-   Number.isInteger(pumpIntervalMs)&&pumpIntervalMs>=100&&pumpIntervalMs<=10000&&
-   Number.isInteger(budgetMs)&&budgetMs>(slots-1)*intervalMs+maxLatenessMs&&budgetMs<=900000&&
-   Number.isInteger(objectiveMs)&&objectiveMs>=1&&objectiveMs<=THRESHOLDS.bulk,'INVALID_TRACE_LIMITS');
  require(['preflight','seed','pump','observe','assertNoNewDlq','drained'].every(k=>typeof port?.[k]==='function'),'INVALID_TRACE_PORT');
  const controller=new AbortController(),s=controller.signal;
  let lastClock=-1;

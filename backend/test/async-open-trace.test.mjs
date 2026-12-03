@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {makeTrace,runOpenTrace} from '../scripts/async-open-trace.mjs';
+import {makeTrace,runOpenTrace,describeTrace} from '../scripts/async-open-trace.mjs';
 const runId='b'.repeat(32);
 const opts={runId,slots:2,intervalMs:500,maxLatenessMs:450,pumpIntervalMs:100,budgetMs:5000};
 const fixture=()=>{const ledger=[],seeds=[];let pumps=0;
@@ -85,4 +85,16 @@ test('latency objective is enforced while later arrivals are still scheduled',as
  const report=await runOpenTrace({...f.port,pump:async()=>{}},{...opts,intervalMs:1500,maxLatenessMs:1000,budgetMs:6000,objectiveMs:100});
  assert.equal(report.qualified,false);assert.equal(report.reason,'TRACE_LATENCY_OBJECTIVE_FAILED');
  assert.equal(report.admittedJobs,4);assert.equal(report.cancelledSlots,1);assert.equal(f.seeds.length,1);
+});
+
+test('pure plan review and runner enforce identical finite bounds',async()=>{
+ const plan=describeTrace({runId,slots:24,intervalMs:4000,maxLatenessMs:2000,budgetMs:180000});
+ assert.equal(plan.jobs,96);assert.equal(plan.arrivalSpanMs,92000);
+ assert.deepEqual(plan.tenants.map(t=>t.jobs),[72,12,12]);
+ const f=fixture();
+ for(const bad of [{slots:25},{budgetMs:1000,slots:24},{maxLatenessMs:4000},{intervalMs:100}]){
+   assert.throws(()=>describeTrace({runId,...bad}));
+   await assert.rejects(runOpenTrace(f.port,{runId,...bad}));
+ }
+ assert.equal(f.seeds.length,0);
 });

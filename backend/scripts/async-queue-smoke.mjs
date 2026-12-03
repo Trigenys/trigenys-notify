@@ -286,10 +286,10 @@ try{
     // Local emulator does not establish native DLQ telemetry.
     assertNoNewDlq:async()=>{},
     drained:async()=>{if(await active()!==0)return false;await sleep(1200);return await active()===0;}
-  },{slots:4,intervalMs:1500,maxLatenessMs:1000,pumpIntervalMs:500,budgetMs:30000});
+  },{slots:24,intervalMs:1500,maxLatenessMs:1000,pumpIntervalMs:500,budgetMs:120000});
   assert.equal(traceReport.qualified,true,JSON.stringify(traceReport));
-  assert.equal(traceReport.acceptedJobs,16);assert.equal(traceReport.missedSlots,0);
-  assert.deepEqual(traceReport.tenants.map(t=>t.count),[12,2,2]);
+  assert.equal(traceReport.acceptedJobs,96);assert.equal(traceReport.admittedJobs,96);assert.equal(traceReport.slots.length,24);assert.equal(traceReport.missedSlots+traceReport.cancelledSlots+traceReport.failedSlots,0);
+  assert.deepEqual(traceReport.tenants.map(t=>t.count),[72,12,12]);
   console.log('Finite local open trace passed (not remote native Cron/DLQ qualification): '+JSON.stringify(traceReport));
 
   console.log('Accelerated local endurance (not remote): '+JSON.stringify(report));
