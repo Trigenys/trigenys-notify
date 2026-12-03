@@ -150,11 +150,11 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep,on
  async function enable(){
    require(initial&&baseline&&queues&&!lease,'PLAN_REQUIRED');
    // Re-read immediately before mutation; never overwrite unrelated bindings.
+   if(trace)await traceGuard();
    const latest=await settings('false');
    require(sameDeployment(initialDeployment,await deployment()),'DEPLOYMENT_DRIFT');
    const current=await counts();checkDlq(current,baseline);
    require(empty(current)&&await active()===0,'STAGING_NOT_IDLE');
-   if(trace)await traceGuard();
    lease='until:'+(now()+WINDOW);
    // Record intent before PATCH so a lost response can be reconciled in cleanup.
    try{await patch(latest.map(b=>b.name===FLAG?{...b,text:lease}:b));}catch(e){if(trace)ambiguousWrite=true;throw e;}
@@ -266,18 +266,25 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep,on
    if(current==='false'&&owned.size===0){lease=null;return {disabled:true,owned:0};}
    validateBindings(s.bindings,lease);
    const fixtures=[...owned.values()];
+   if(trace)await settings(lease);
    for(let i=0;i<fixtures.length;i+=12){
      const chunk=fixtures.slice(i,i+12);
      const predicates=chunk.map(()=>trace?"(project=? AND event_id=? AND payload_hash=? AND created_at_ms=? AND expires_at_ms=? AND priority=?)":"(event_id=? AND payload_hash=? AND created_at_ms=? AND expires_at_ms=? AND priority=?)").join(' OR ');
-     await query("UPDATE notify_async_jobs SET state='expired',sealed_payload=NULL,publish_token=NULL,updated_at_ms=? WHERE "+(trace?"":"project='fixture' AND ")+"channel='telegram' AND state='pending' AND attempts=0 AND ("+predicates+")",[now(),...chunk.flatMap(r=>[...(trace?[r.project]:[]),r.eventId,r.eventId,r.at,r.deadline,r.priority])]);
+     await (trace?traceQuery:query)("UPDATE notify_async_jobs SET state='expired',sealed_payload=NULL,publish_token=NULL,updated_at_ms=? WHERE "+(trace?"":"project='fixture' AND ")+"channel='telegram' AND state='pending' AND attempts=0 AND ("+predicates+")",[now(),...chunk.flatMap(r=>[...(trace?[r.project]:[]),r.eventId,r.eventId,r.at,r.deadline,r.priority])]);
    }
    const end=now()+30000;
    let c=await cleanupCounts(),n=await active();
    while((!empty(c)||n!==0)&&now()<end){await wait(2000);c=await cleanupCounts();n=await active();}
    require(empty(c)&&n===0,'CLEANUP_DRAIN_INCOMPLETE_TIMED_LEASE_REMAINS');
+   if(trace){
+     for(let i=0;i<fixtures.length;i+=40){const chunk=fixtures.slice(i,i+40);
+       const rows=await query("SELECT project,event_id,priority,created_at_ms,expires_at_ms,state,attempts,payload_hash=event_id AS owned,sealed_payload IS NULL AS scrubbed,publish_token IS NULL AS publishCleared,delivery_token IS NULL AS tokenCleared,delivery_deadline_ms FROM notify_async_jobs WHERE channel='telegram' AND ("+chunk.map(()=>"(project=? AND event_id=?)").join(' OR ')+")",chunk.flatMap(r=>[r.project,r.eventId]));
+       require(rows.length===chunk.length&&new Set(rows.map(r=>r.event_id)).size===chunk.length&&rows.every(r=>{const f=owned.get(r.event_id);return f&&r.project===f.project&&r.priority===f.priority&&r.created_at_ms===f.at&&r.expires_at_ms===f.deadline&&r.owned===1&&r.scrubbed===1&&r.publishCleared===1&&r.tokenCleared===1&&r.delivery_deadline_ms===null&&['accepted','expired','uncertain','dead'].includes(r.state);}), 'TRACE_CLEANUP_LEDGER_MISMATCH');
+     }
+   }
    const latest=await settings(lease);
    if(trace)require(sameDeployment(activeDeployment,await deployment()),'DEPLOYMENT_DRIFT');
-   await patch(latest.map(b=>b.name===FLAG?{...b,text:'false'}:b));
+   try{await patch(latest.map(b=>b.name===FLAG?{...b,text:'false'}:b));}catch(e){if(trace)ambiguousWrite=true;throw e;}
    await settings('false');
    c=await cleanupCounts();n=await active();
    require(empty(c)&&n===0,'CLEANUP_READBACK_FAILED');
