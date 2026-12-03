@@ -147,13 +147,21 @@ export async function finishDelivery(db:NotifyDatabase,claim:DeliveryClaim,outco
 }
 /** Bounded reconciliation; terminal rows are retained as idempotency tombstones.
  * Purge policy is a separate rollout gate, not an implicit deletion here. */
+/** The same conservative transition is available to the consumer when a
+ * pending reference is blocked. Only expired claims are fenced; never
+ * reset attempts, retry an ambiguous delivery or disturb another lane. */
+export async function reconcileStaleClaims(db:NotifyDatabase,now=Date.now(),priority?:AsyncPriority){
+  if(priority!==undefined&&!priorities.has(priority))throw Error('INVALID_PRIORITY');
+  const statement=db.prepare(`UPDATE notify_async_jobs SET state='uncertain',sealed_payload=NULL,delivery_token=NULL,
+    delivery_deadline_ms=NULL,updated_at_ms=?1 WHERE rowid IN (SELECT rowid FROM notify_async_jobs
+    WHERE state='sending' AND delivery_deadline_ms<=?1 ${priority===undefined?'LIMIT 100':'AND priority=?2 ORDER BY delivery_deadline_ms LIMIT 2'}) RETURNING event_id`);
+  const result=await (priority===undefined?statement.bind(now):statement.bind(now,priority)).all<{event_id:string}>();
+  return result.results.length;
+}
 export async function reconcileJobs(db:NotifyDatabase,now=Date.now()){
   const expired=await db.prepare(`UPDATE notify_async_jobs SET state='expired',sealed_payload=NULL,publish_token=NULL,updated_at_ms=?1
     WHERE rowid IN (SELECT rowid FROM notify_async_jobs WHERE state='pending' AND expires_at_ms<=?1 LIMIT 100)
     RETURNING event_id`).bind(now).all<{event_id:string}>();
-  const uncertain=await db.prepare(`UPDATE notify_async_jobs SET state='uncertain',sealed_payload=NULL,delivery_token=NULL,
-    delivery_deadline_ms=NULL,updated_at_ms=?1 WHERE rowid IN (SELECT rowid FROM notify_async_jobs
-    WHERE state='sending' AND delivery_deadline_ms<=?1 LIMIT 100) RETURNING event_id`)
-    .bind(now).all<{event_id:string}>();
-  return {expired:expired.results.length,uncertain:uncertain.results.length};
+  const uncertain=await reconcileStaleClaims(db,now);
+  return {expired:expired.results.length,uncertain};
 }
