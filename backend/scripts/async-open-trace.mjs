@@ -59,13 +59,15 @@ export async function runOpenTrace(port,{runId=randomUUID().replaceAll('-',''),s
    const start=clock()+100,deadline=start+budgetMs;
    require(validTime(deadline),'INVALID_TRACE_LIMITS');
    const arrivals=trace.map((refs,slot)=>({slot,refs,plannedAt:start+slot*intervalMs,status:'planned'}));
-   report={runId,start,deadline,slots:[],plannedJobs:4*slots,admittedJobs:0,acceptedJobs:0,missedSlots:0,cancelledSlots:0,failedSlots:0,qualified:false,reason:null,tenants:[]};
+   report={runId,start,deadline,slots:[],plannedJobs:4*slots,admittedJobs:0,acceptedJobs:null,missedSlots:0,cancelledSlots:0,failedSlots:0,qualified:false,reason:null,tenants:[]};
    const admission=async()=>{
      try{
        for(const a of arrivals){
          check(deadline);
-         const remaining=a.plannedAt-clock();
-         if(remaining>0)await wait(remaining,s);
+         // Timers can wake early; retry a bounded number of waits, never seed early.
+         for(let attempt=0;clock()<a.plannedAt&&attempt<4;attempt++){
+           await wait(a.plannedAt-clock(),s);check(deadline);
+         }
          check(deadline);
          a.startedAt=clock();
          require(a.startedAt>=a.plannedAt,'TRACE_EARLY_WAKE');
