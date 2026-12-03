@@ -4,6 +4,9 @@ import {readFileSync} from 'node:fs';
 import {createRemote,validateScope,validateBindings,nativeCounts,checkDlq,readQualificationCounts} from '../scripts/async-endurance-remote.mjs';
 import {expectedNames} from '../scripts/async-broker-health.mjs';
 import {makeWave} from '../scripts/async-endurance.mjs';
+import {makeTrace} from '../scripts/async-open-trace.mjs';
+import {assertTraceHeadroom} from '../scripts/async-usage.mjs';
+import {build} from 'esbuild';
 const config=JSON.parse(readFileSync(new URL('../wrangler.async-staging.jsonc',import.meta.url),'utf8'));
 const names=expectedNames(config),ids=names.map((_,i)=>(i+1).toString(16).padStart(32,'0'));
 const flag='NOTIFY_ASYNC_STAGING_ENABLED';
@@ -85,4 +88,92 @@ test('interrupted run inspection is read-only and cannot establish qualification
  await assert.rejects(adapter.inspectRun('invalid'),/INVALID_WAVE/);
  const bad=mock([{...rows[0],owned:0}]);
  await assert.rejects(createRemote(config,'fixture',{http:bad.http,now:()=>now}).inspectRun(runId),/RUN_LEDGER_MISMATCH/);
+});
+
+const traceId='b'.repeat(32);
+const traceRows=makeTrace(traceId,2);
+const bundle=await build({entryPoints:[new URL('../../src/core/async-outbox.ts',import.meta.url).pathname],bundle:true,format:'esm',platform:'neutral',write:false});
+const {publishDue}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+function traceMock({wrongPin=false,highUsage=false,lostSeed=false,wrongDlq=false,drift=false}={}){
+ let current=structuredClone(bindings),dep='fixture-deployment';const calls=[],ledger=[],sent=[];
+ const response=result=>Response.json({success:true,result});
+ const http=async(url,init)=>{
+   const u=new URL(url),p=u.pathname,method=init.method??'GET';calls.push({p,method});
+   const qid=ids.find(id=>p.endsWith('/queues/'+id));
+   if(p.endsWith('/settings')){
+     if(method==='PATCH')current=JSON.parse(await init.body.get('settings').text()).bindings;
+     return response({bindings:current});
+   }
+   if(p.endsWith('/deployments'))return response({deployments:[{id:dep,versions:[{version_id:'fixture-version',percentage:100}]}]});
+   if(p.endsWith('/schedules'))return response({schedules:[]});
+   if(p.endsWith('/subdomain'))return response({enabled:false,previews_enabled:false});
+   if(p.endsWith('/queues'))return response(names.map((queue_name,i)=>({queue_name,queue_id:ids[i]})));
+   if(qid){const queue_name=names[ids.indexOf(qid)],policy=config.queues.consumers.find(c=>c.queue===queue_name);
+     return response({queue_name,settings:{delivery_paused:false,delivery_delay:0},producers:[{script:config.name}],consumers:[{script:config.name,dead_letter_queue:policy.dead_letter_queue,settings:{max_concurrency:policy.max_concurrency,max_retries:policy.max_retries}}]});}
+   if(p.endsWith('/metrics'))return response({backlog_count:wrongDlq&&p.includes(ids[names.indexOf('notify-async-bulk-staging-dlq')])?1:0,backlog_bytes:0,oldest_message_timestamp_ms:0});
+   if(p.endsWith('/graphql')){
+     const q=JSON.parse(init.body).query;
+     const field=['queueMessageOperationsAdaptiveGroups','d1AnalyticsAdaptiveGroups','workersInvocationsAdaptive'].find(f=>q.includes(f));
+     const sum=field.startsWith('queue')?{billableOperations:highUsage?4400:20,bytes:0}:field.startsWith('d1')?{rowsRead:20,rowsWritten:20,readQueries:1,writeQueries:1}:{requests:20,errors:0,cpuTimeUs:0};
+     return Response.json({data:{viewer:{accounts:[{[field]:[{sum}]}]}}});
+   }
+   if(p.endsWith('/query')){
+     const {sql,params}=JSON.parse(init.body);assert.ok(params.length<=100);
+     if(current.find(b=>b.name===flag).text==='false')assert.match(sql,/^SELECT /);
+     let result=[];
+     if(sql.startsWith('SELECT count'))result=[{n:ledger.filter(r=>['pending','sending'].includes(r.state)).length}];
+     else if(sql.startsWith('INSERT INTO notify_async_jobs')){
+       for(let i=0;i<params.length;i+=8){const [project,event_id,payload_hash,created_at_ms,expires_at_ms]=params.slice(i,i+8);
+         ledger.push({project,event_id,channel:'telegram',priority:'bulk',owned:Number(event_id===payload_hash),created_at_ms,expires_at_ms,updated_at_ms:created_at_ms,state:'pending',attempts:0,scrubbed:0,publishCleared:1,tokenCleared:1,delivery_deadline_ms:null});}
+       if(lostSeed)throw Error('lost response');
+     }else if(sql.startsWith('UPDATE notify_async_jobs SET publish_token=?3')){
+       assert.match(sql,/candidate.channel='telegram'/);assert.match(sql,/json_each\(\?5\)/);
+       const scope=JSON.parse(params[4]);assert.ok(scope.every(s=>traceRows.flat().some(r=>s===r.project+':'+r.eventId)));
+       const r=ledger.find(x=>x.state==='pending'&&scope.includes(x.project+':'+x.event_id));if(r)result=[{project:r.project,channel:r.channel,event_id:r.event_id,priority:r.priority}];
+     }else if(sql.startsWith('UPDATE notify_async_jobs SET state=\'expired\'')){
+       assert.match(sql,/project=\? AND event_id=\? AND payload_hash=\?/);
+       for(const r of ledger)if(r.state==='pending'&&params.includes(r.event_id))Object.assign(r,{state:'expired',scrubbed:1});
+     }else if(sql.startsWith('SELECT project,event_id')||sql.startsWith('SELECT project,channel,event_id'))result=ledger.filter(r=>params.includes(r.event_id)&&params.includes(r.project));
+     return response([{success:true,results:result}]);
+   }
+   if(p.endsWith('/messages')){
+     assert.ok(p.includes(ids[names.indexOf('notify-async-bulk-staging')]));
+     const r=JSON.parse(init.body).body;assert.deepEqual(r,traceRows.flat().find(f=>f.eventId===r.eventId));
+     assert.ok(!sent.includes(r.eventId));sent.push(r.eventId);
+     Object.assign(ledger.find(x=>x.event_id===r.eventId),{state:'accepted',attempts:1,scrubbed:1});
+     return response({});
+   }
+   throw Error('unexpected endpoint '+p);
+ };
+ const a=createRemote(config,'fixture',{http,now:()=>now,trace:{runId:traceId,slots:2,publishDue,expectedDeployment:{id:wrongPin?'wrong':'fixture-deployment',version:'fixture-version'},expectedDlq:{critical:0,transactional:0,bulk:0}}});
+ return {a,calls,ledger,sent,getFlag:()=>current.find(b=>b.name===flag).text,drift:()=>{dep='new-deployment';}};
+}
+test('trace mode reuses scope and leases, real bundled publisher constrained to exact fixture SQL',async()=>{
+ const m=traceMock(),plan=await m.a.plan();
+ assert.equal(plan.jobs,8);assert.equal(plan.references,8);
+ assert.ok(m.calls.every(c=>c.method!=='PATCH'));
+ await m.a.enable();
+ await assert.rejects(m.a.port.seed(traceRows[0],now+1000),/TRACE_PORT_REQUIRED/);
+ const ctx={startedAt:now,deadline:now+100000,signal:new AbortController().signal};
+ await assert.rejects(m.a.tracePort.seed(traceRows[1],ctx),/INVALID_TRACE_FIXTURE/);
+ await m.a.tracePort.seed(traceRows[0],ctx);await m.a.tracePort.pump(ctx.signal);
+ assert.equal(m.sent.length,4);assert.equal((await m.a.tracePort.observe(traceRows[0],ctx.signal)).length,4);
+ await m.a.tracePort.seed(traceRows[1],ctx);await m.a.tracePort.pump(ctx.signal);
+ assert.equal(m.sent.length,8);assert.equal(await m.a.tracePort.drained(ctx.signal),true);
+ assert.equal((await m.a.cleanup()).disabled,true);assert.equal(m.getFlag(),'false');
+});
+test('trace plan rejects mismatched pins, DLQ and account budget before mutation',async()=>{
+ for(const [options,error] of [[{wrongPin:true},/TRACE_DEPLOYMENT_PIN_MISMATCH/],[{wrongDlq:true},/TRACE_DLQ_PIN_MISMATCH/],[{highUsage:true},/ACCOUNT_HEADROOM_GATE/]]){
+   const m=traceMock(options);await assert.rejects(m.a.plan(),error);assert.ok(m.calls.every(c=>c.method!=='PATCH'));
+ }
+ assert.throws(()=>assertTraceHeadroom({totals:{}}),/ACCOUNT_HEADROOM_GATE/);
+});
+test('ambiguous seed response or deployment drift cannot qualify automatic cleanup',async()=>{
+ const m=traceMock({lostSeed:true});await m.a.plan();await m.a.enable();
+ await assert.rejects(m.a.tracePort.seed(traceRows[0],{startedAt:now,deadline:now+100000,signal:new AbortController().signal}),/lost response/);
+ assert.equal(m.ledger.length,4);
+ await assert.rejects(m.a.cleanup(),/TRACE_AMBIGUOUS_WRITE_OPERATOR_RECONCILIATION_REQUIRED/);
+ assert.match(m.getFlag(),/^until:/);
+ const n=traceMock();await n.a.plan();await n.a.enable();n.drift();
+ await assert.rejects(n.a.cleanup(),/DEPLOYMENT_DRIFT/);assert.match(n.getFlag(),/^until:/);
 });

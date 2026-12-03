@@ -51,3 +51,29 @@ async function main(){
  catch{console.error('notify.usage_unavailable');process.exitCode=1;}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main();
+
+// Account-day adaptive counters are a conservative operator gate, not a
+// subscription entitlement or real-time spending guarantee. Empty/malformed
+// groups cannot prove remaining budget.
+export async function inspectAccountDay(config,token,http=fetch,now=Date.now()){
+ expectedNames(config);
+ if(typeof token!=='string'||!token.trim()||!Number.isSafeInteger(now))throw Error('INVALID_USAGE_CONFIG');
+ const day=new Date(now);day.setUTCHours(0,0,0,0);
+ const start=day.toISOString(),end=new Date(now).toISOString();
+ const filter='datetime_geq:'+JSON.stringify(start)+',datetime_lt:'+JSON.stringify(end);
+ const fields={queues:['queueMessageOperationsAdaptiveGroups',['billableOperations']],d1:['d1AnalyticsAdaptiveGroups',['rowsRead','rowsWritten']],worker:['workersInvocationsAdaptive',['requests']]};
+ const totals={};
+ for(const [name,[field,keys]] of Object.entries(fields)){
+  const query='query { viewer { accounts(filter:{accountTag:'+JSON.stringify(config.account_id)+'}) { '+field+'(limit:100,filter:{'+filter+'}) { sum { '+keys.join(' ')+' } } } } }';
+  const r=await http('https://api.cloudflare.com/client/v4/graphql',{method:'POST',headers:{Authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(12000),body:JSON.stringify({query})});
+  if(!r.ok)throw Error('USAGE_HTTP_ERROR');
+  const b=await r.json(),accounts=b.data?.viewer?.accounts,rows=accounts?.[0]?.[field];
+  if(b.errors?.length||accounts?.length!==1||!Array.isArray(rows)||!rows.length||rows.length>=100||rows.some(row=>keys.some(k=>!Number.isFinite(row.sum?.[k])||row.sum[k]<0)))throw Error('ACCOUNT_USAGE_UNKNOWN');
+  totals[name]=Object.fromEntries(keys.map(k=>[k,rows.reduce((n,r)=>n+r.sum[k],0)]));
+ }
+ return {start,end,totals,sampling:'adaptive; not an invoice'};
+}
+export function assertTraceHeadroom(report){
+ const t=report?.totals,checks=[[t?.queues?.billableOperations,4400],[t?.d1?.rowsRead,900000],[t?.d1?.rowsWritten,44000],[t?.worker?.requests,44000]];
+ if(!checks.every(([n,max])=>Number.isFinite(n)&&n>=0&&n<max))throw Error('ACCOUNT_HEADROOM_GATE');
+}
