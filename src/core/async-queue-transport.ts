@@ -16,6 +16,13 @@ export interface QueueMessage {body:unknown;attempts?:number;ack():void;retry(op
 export interface QueueBatch {queue:string;messages:readonly QueueMessage[];}
 /** The caller must supply a real, policy-aware adapter. No default/fake acceptance. */
 export type DeliveryExecutor=(claim:DeliveryClaim)=>Promise<DeliveryOutcome>;
+export type TimedPhase='claim'|'rearm'|'reconcile'|'execute'|'finish';
+export interface PhaseTiming {calls:number;samples:number;invalidSamples:number;totalMs:number;maxMs:number;}
+export interface BatchStats {
+  acked:number;retried:number;claimed:number;uncertain:number;staleReconciled:number;contended:number;
+  failures:Record<'claim'|'rearm'|'reconcile'|'finish'|'ack'|'retry',number>;
+  phaseTiming?:Record<TimedPhase,PhaseTiming>;
+}
 const channels=new Set<string>(['email','telegram','whatsapp-direct','whatsapp']);
 const priorities=new Set<string>(ASYNC_PRIORITIES);
 export function parseQueueRef(body:unknown):JobRef|null{
@@ -32,7 +39,7 @@ export function queuePriority(name:string,topology:QueueTopology=ASYNC_QUEUE_NAM
 /** Acknowledge each reference only after D1 has decided its fate. Invalid references go through
  * broker retries/DLQ; D1 remains authoritative for valid refs (including early or duplicate refs).
  * Exceptions from an actual provider boundary are ambiguous, never blind retries. */
-export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execute:DeliveryExecutor,clock:()=>number=Date.now,topology:QueueTopology=ASYNC_QUEUE_NAMES,timingClock?:()=>number){
+export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execute:DeliveryExecutor,clock:()=>number=Date.now,topology:QueueTopology=ASYNC_QUEUE_NAMES,timingClock?:()=>number):Promise<BatchStats>{
   const priority=queuePriority(batch.queue,topology);
   const stats={acked:0,retried:0,claimed:0,uncertain:0,staleReconciled:0,contended:0,
     failures:{claim:0,rearm:0,reconcile:0,finish:0,ack:0,retry:0}};
@@ -40,8 +47,7 @@ export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execu
   // raw errors or extra storage/network calls. A timing failure must never
   // change delivery, retry or acknowledgement decisions.
   const phases=['claim','rearm','reconcile','execute','finish'] as const;
-  type TimedPhase=typeof phases[number];
-  const timing=timingClock?Object.fromEntries(phases.map(p=>[p,{calls:0,samples:0,invalidSamples:0,totalMs:0,maxMs:0}])) as Record<TimedPhase,{calls:number;samples:number;invalidSamples:number;totalMs:number;maxMs:number}>:undefined;
+  const timing=timingClock?Object.fromEntries(phases.map(p=>[p,{calls:0,samples:0,invalidSamples:0,totalMs:0,maxMs:0}])) as Record<TimedPhase,PhaseTiming>:undefined;
   const readTiming=():number=>{try{return timingClock?.()??NaN;}catch{return NaN;}};
   function measure<T>(phase:TimedPhase,work:()=>Promise<T>):Promise<T>{
     if(!timing)return work();
