@@ -2,7 +2,7 @@ import {pathToFileURL} from 'node:url';
 import {readFile} from 'node:fs/promises';
 
 const PRIORITIES=['critical','transactional','bulk'];
-const THRESHOLDS={critical:30000,transactional:120000,bulk:600000};
+export const THRESHOLDS={critical:30000,transactional:120000,bulk:600000};
 /** Explicit staging allowlist derived from the checked-in Wrangler config. Never mutate queues. */
 export function expectedNames(config){
   const names=PRIORITIES.flatMap(p=>['notify-async-'+p+'-staging','notify-async-'+p+'-staging-dlq']);
