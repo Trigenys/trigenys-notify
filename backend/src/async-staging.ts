@@ -12,8 +12,9 @@ interface Env {
 /** This worker is deliberately not the live Notify API. No network transport,
  * client credentials, public routes, or provider bindings. A synthetic job is
  * accepted only inside the staging ledger; never claim real provider delivery. */
+const syntheticProjects=new Set(['fixture','fixture-noisy','fixture-quiet-a','fixture-quiet-b']);
 export async function executeSynthetic(claim:DeliveryClaim):Promise<DeliveryOutcome>{
-  if(claim.project!=='fixture'||claim.channel!=='telegram')return {kind:'dead'};
+  if(!syntheticProjects.has(claim.project)||claim.channel!=='telegram')return {kind:'dead'};
   return {kind:'accepted'};
 }
 // Keep the existing five bindings. Manual queue smoke can still use "true";
