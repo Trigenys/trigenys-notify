@@ -28,12 +28,13 @@ function mock(){
      if(method==='PATCH'){current=JSON.parse(await init.body.get('settings').text()).bindings;}
      return response({bindings:current});
    }
+   if(p.endsWith('/deployments'))return response({deployments:[{id:'fixture-deployment',versions:[{version_id:'fixture-version',percentage:100}]}]});
    if(p.endsWith('/schedules'))return response({schedules:[]});
    if(p.endsWith('/subdomain'))return response({enabled:false,previews_enabled:false});
    if(p.endsWith('/queues'))return response(names.map((queue_name,i)=>({queue_name,queue_id:ids[i]})));
    if(p.endsWith('/metrics'))return response({backlog_count:0,backlog_bytes:0,oldest_message_timestamp_ms:0});
    if(p.endsWith('/query')){
-     const b=JSON.parse(init.body);assert.ok(b.params.length<=100);
+     const b=JSON.parse(init.body);assert.ok(b.params.length<=100);if(current.find(b=>b.name===flag).text==='false')assert.match(b.sql,/^SELECT /);
      return response([{success:true,results:b.sql.startsWith('SELECT count')?[{n:0}]:[]}]);
    }
    if(p.endsWith('/messages/batch')){const b=JSON.parse(init.body);assert.equal(b.messages.length%2,0);assert.ok(b.messages.length<=24);return response({});}
