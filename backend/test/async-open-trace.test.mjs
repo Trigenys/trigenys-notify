@@ -63,3 +63,9 @@ test('invalid bounds and pre-aborted run never start admission',async()=>{
  await assert.rejects(runOpenTrace(f.port,{...opts,signal:controller.signal}),/TRACE_CANCELLED/);
  assert.equal(f.seeds.length,0);
 });
+
+test('DLQ drift fails before any admission, without reporting unknown acceptance as zero',async()=>{
+ const f=fixture(),report=await runOpenTrace({...f.port,assertNoNewDlq:async()=>{throw Error('DLQ_CHANGED');}},opts);
+ assert.equal(report.reason,'DLQ_CHANGED');assert.equal(report.qualified,false);assert.equal(report.cancelledSlots,2);
+ assert.equal(report.acceptedJobs,null);assert.equal(f.seeds.length,0);
+});
