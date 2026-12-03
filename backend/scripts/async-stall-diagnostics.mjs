@@ -9,7 +9,9 @@ const databaseId='6b9f0fb8-84fd-4d6f-b7fe-0a1b264b54ad';
 const sql="SELECT priority,count(*) AS due,min(max(due_at_ms,publish_after_ms)) AS oldestDue FROM notify_async_jobs WHERE state='pending' AND due_at_ms<=?1 AND publish_after_ms<=?1 AND expires_at_ms>?1 GROUP BY priority";
 const validCount=n=>Number.isSafeInteger(n)&&n>=0;
 
-export async function sample(config,token,http=fetch,now=Date.now()){
+export async function sample(config,token,http=fetch,clock=Date.now){
+  const readTime=typeof clock==='function'?clock:()=>clock;
+  const now=readTime();
   expectedNames(config);
   if(config.account_id!=='28007ba3301ed34cfeb04c2a19b68e9f'||
      config.d1_databases?.find(x=>x.binding==='NOTIFY_DB')?.database_id!==databaseId||
@@ -21,10 +23,11 @@ export async function sample(config,token,http=fetch,now=Date.now()){
     if(!r.ok)throw Error('HEALTH_UNAVAILABLE');
     const b=await r.json();if(b.success!==true)throw Error('HEALTH_UNAVAILABLE');return b.result;
   }
-  const [db,broker,settings]=await Promise.all([
+  const [db,broker,settings,schedules]=await Promise.all([
     read('/d1/database/'+databaseId+'/query',{sql,params:[now]}),
-    inspectBroker(config,token,http,now),
-    read('/workers/scripts/'+config.name+'/settings')
+    inspectBroker(config,token,http,readTime),
+    read('/workers/scripts/'+config.name+'/settings'),
+    read('/workers/scripts/'+config.name+'/schedules')
   ]);
   const bindings=settings?.bindings;
   if(!Array.isArray(bindings)||!bindings.some(x=>x.name==='NOTIFY_DB'&&x.type==='d1'&&x.id===databaseId))throw Error('STAGING_BINDING_MISMATCH');
@@ -34,14 +37,21 @@ export async function sample(config,token,http=fetch,now=Date.now()){
   // A disabled or expired staging worker is not an incident.
   const match=typeof flag==='string'&&/^until:(\d{13})$/.exec(flag);
   if(flag!=='true'&&flag!=='false'&&!match)throw Error('STAGING_FLAG_UNKNOWN');
-  const active=flag==='true'||Boolean(match&&Number(match[1])>now&&Number(match[1])<=now+45*60000);
+  const observedAt=readTime();
+  if(!Number.isSafeInteger(observedAt)||observedAt<now||observedAt-now>10000)throw Error('SAMPLE_WINDOW_INVALID');
+  if(!Array.isArray(schedules?.schedules))throw Error('STAGING_SCHEDULE_UNKNOWN');
+  const timed=Boolean(match&&Number(match[1])>observedAt&&Number(match[1])<=now+45*60000);
+  const queueActive=flag==='true'||timed;
+  // A manual queue smoke has no scheduled pump. A timed activation
+  // without a trigger is a configuration gap, not proof of a stuck pump.
+  const pumpActive=timed&&schedules.schedules.length>0;
   const rows=db?.[0]?.results;
   if(db?.length!==1||db[0].success!==true||!Array.isArray(rows)||new Set(rows.map(r=>r.priority)).size!==rows.length||
     rows.some(r=>!priorities.includes(r.priority)||!validCount(r.due)||r.due===0||!validCount(r.oldestDue)||r.oldestDue>now))throw Error('D1_HEALTH_UNAVAILABLE');
-  return {observedAt:now,active,lanes:priorities.map(priority=>{
+  return {observedAt,eligibilityObservedAt:now,queueActive,pumpActive,pumpUnscheduled:timed&&!pumpActive,lanes:priorities.map(priority=>{
     const row=rows.find(x=>x.priority===priority),q=broker.queues.find(x=>x.priority===priority&&!x.dlq);
     return {priority,due:row?.due??0,oldestDue:row?.oldestDue??null,
-      backlog:q&&!q.unavailable?q.count:null,oldestAgeMs:q&&!q.unavailable?q.oldestAgeMs:null};
+      backlog:q&&!q.unavailable?q.count:null,oldestAgeMs:q&&!q.unavailable?q.oldestAgeMs:null,oldestBrokerAt:q&&!q.unavailable?q.oldestMessageTimestampMs??null:null};
   }),brokerSignals:broker.signals};
 }
 
@@ -54,17 +64,19 @@ export function correlate(first,second){
     if(!a||!b||a.backlog===null||b.backlog===null||(a.backlog>0&&a.oldestAgeMs===null)||(b.backlog>0&&b.oldestAgeMs===null)){
       signals.push({priority,code:'OBSERVATION_INCOMPLETE'});continue;
     }
-    if(!first.active||!second.active)continue;
+    if(!first.queueActive||!second.queueActive)continue;
     const limit=THRESHOLDS[priority];
-    if(a.due>0&&b.due>=a.due&&a.oldestDue===b.oldestDue&&first.observedAt-a.oldestDue>=limit&&a.backlog===0&&b.backlog===0)
-      signals.push({priority,code:'SUSPECTED_OUTBOX_STALL',ageMs:second.observedAt-b.oldestDue});
+    if(a.due>0&&b.due>=a.due&&a.oldestDue===b.oldestDue&&first.eligibilityObservedAt-a.oldestDue>=limit&&a.backlog===0&&b.backlog===0){
+      if(first.pumpActive&&second.pumpActive)signals.push({priority,code:'SUSPECTED_OUTBOX_STALL',ageMs:second.eligibilityObservedAt-b.oldestDue});
+      else if(first.pumpUnscheduled&&second.pumpUnscheduled)signals.push({priority,code:'OUTBOX_PUMP_UNSCHEDULED',ageMs:second.eligibilityObservedAt-b.oldestDue});
+    }
     // Equal oldest timestamps across observations suggest no oldest-message progress;
     // aggregate counts cannot identify a specific message or prove no consumption.
     if(a.backlog>0&&b.backlog>=a.backlog&&a.oldestAgeMs>=limit&&b.oldestAgeMs!==null&&
-       first.observedAt-a.oldestAgeMs===second.observedAt-b.oldestAgeMs)
+       Number.isSafeInteger(a.oldestBrokerAt)&&a.oldestBrokerAt>0&&a.oldestBrokerAt===b.oldestBrokerAt)
       signals.push({priority,code:'SUSPECTED_BROKER_STALL',ageMs:b.oldestAgeMs});
   }
-  return {observedAt:second.observedAt,elapsedMs:elapsed,activeBoth:first.active&&second.active,signals};
+  return {observedAt:second.observedAt,elapsedMs:elapsed,queueActiveBoth:first.queueActive&&second.queueActive,pumpActiveBoth:first.pumpActive&&second.pumpActive,signals};
 }
 
 async function main(){
