@@ -138,7 +138,7 @@ function traceMock({wrongPin=false,highUsage=false,lostSeed=false,wrongDlq=false
    }
    if(p.endsWith('/messages')){
      assert.ok(p.includes(ids[names.indexOf('notify-async-bulk-staging')]));
-     const r=JSON.parse(init.body).body;assert.ok(traceRows.flat().some(f=>JSON.stringify(f)===JSON.stringify(r)));
+     const r=JSON.parse(init.body).body;assert.deepEqual(r,traceRows.flat().find(f=>f.eventId===r.eventId));
      assert.ok(!sent.includes(r.eventId));sent.push(r.eventId);
      Object.assign(ledger.find(x=>x.event_id===r.eventId),{state:'accepted',attempts:1,scrubbed:1});
      return response({});
