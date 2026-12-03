@@ -25,19 +25,37 @@ export function validateBindings(bindings,flag){
  require(bindings.some(b=>b.name===FLAG&&b.type==='plain_text'&&b.text===flag),'FLAG_DRIFT');
  for(const p of LANES)require(bindings.some(b=>b.name==='NOTIFY_ASYNC_'+p.toUpperCase()&&b.type==='queue'&&b.queue_name===sourceName(p)),'QUEUE_BINDING_DRIFT');
 }
-export function nativeCounts(report){
+export function nativeCounts(report,{requireAge=true}={}){
  require(report.queues?.length===6&&new Set(report.queues.map(q=>q.name)).size===6,'METRICS_INCOMPLETE');
  for(const p of LANES)for(const dlq of [false,true]){
    const q=report.queues.find(x=>x.name===sourceName(p)+(dlq?'-dlq':''));
    require(q&&q.priority===p&&q.dlq===dlq&&!q.unavailable&&Number.isSafeInteger(q.count)&&q.count>=0,'METRICS_INCOMPLETE');
-   require(dlq||q.count===0||Number.isSafeInteger(q.oldestAgeMs),'METRICS_INCOMPLETE');
+   require(!requireAge||dlq||q.count===0||(Number.isSafeInteger(q.oldestAgeMs)&&q.oldestAgeMs>=0),'METRICS_AGE_UNKNOWN');
  }
  return Object.fromEntries(report.queues.map(q=>[q.name,q.count]));
 }
 export function checkDlq(current,baseline){
  for(const p of LANES){const name=sourceName(p)+'-dlq';require(current[name]===baseline[name],'DLQ_CHANGED');}
 }
-export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={}){
+/** Re-read only transient age gaps; missing counters and DLQ drift remain hard stops.
+ * Every successful counter observation is checked against the baseline, including
+ * observations with missing age. No publications or state writes in this helper. */
+export async function readQualificationCounts(inspect,{baseline=null,wait=sleep,onGap=()=>{}}={}){
+ for(let attempt=0;attempt<3;attempt++){
+   const report=await inspect();
+   const counts=nativeCounts(report,{requireAge:false});
+   if(baseline)checkDlq(counts,baseline);
+   try{return nativeCounts(report);}
+   catch(e){
+     if(e.message!=='METRICS_AGE_UNKNOWN')throw e;
+     await onGap({attempt:attempt+1,queues:report.queues.filter(q=>!q.dlq&&q.count>0&&q.oldestAgeMs===null).map(q=>({name:q.name,count:q.count}))});
+     if(attempt===2)throw e;
+     await wait(1000);
+   }
+ }
+ throw Error('METRICS_AGE_UNKNOWN');
+}
+export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep,onMetricGap=()=>{}}={}){
  validateScope(config);require(typeof token==='string'&&token.trim(),'EXISTING_CREDENTIAL_REQUIRED');
  const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT;
  const worker='/workers/scripts/'+config.name;
@@ -58,7 +76,11 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
    const r=await query("SELECT count(*) AS n FROM notify_async_jobs WHERE state IN ('pending','sending')");
    require(r.length===1&&Number.isSafeInteger(r[0].n)&&r[0].n>=0,'D1_COUNT_UNKNOWN');return r[0].n;
  }
- async function counts(){return nativeCounts(await inspectBroker(config,token,http,now()));}
+ const inspect=()=>inspectBroker(config,token,http,now);
+ async function counts(){return readQualificationCounts(inspect,{baseline,wait,onGap:onMetricGap});}
+ // Cleanup can establish zero backlog without a nonzero message's age.
+ // Never accept missing or invalid counters as zero.
+ async function cleanupCounts(){return nativeCounts(await inspect(),{requireAge:false});}
  const empty=c=>LANES.every(p=>c[sourceName(p)]===0);
  async function settings(flag){
    const [s,c,u]=await Promise.all([request(worker+'/settings'),request(worker+'/schedules'),request(worker+'/subdomain')]);
@@ -163,13 +185,13 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
      await query("UPDATE notify_async_jobs SET state='expired',sealed_payload=NULL,publish_token=NULL,updated_at_ms=? WHERE project='fixture' AND channel='telegram' AND state='pending' AND attempts=0 AND ("+predicates+")",[now(),...chunk.flatMap(r=>[r.eventId,r.eventId,r.at,r.deadline,r.priority])]);
    }
    const end=now()+30000;
-   let c=await counts(),n=await active();
-   while((!empty(c)||n!==0)&&now()<end){await wait(2000);c=await counts();n=await active();}
+   let c=await cleanupCounts(),n=await active();
+   while((!empty(c)||n!==0)&&now()<end){await wait(2000);c=await cleanupCounts();n=await active();}
    require(empty(c)&&n===0,'CLEANUP_DRAIN_INCOMPLETE_TIMED_LEASE_REMAINS');
    const latest=await settings(lease);
    await patch(latest.map(b=>b.name===FLAG?{...b,text:'false'}:b));
    await settings('false');
-   c=await counts();n=await active();
+   c=await cleanupCounts();n=await active();
    require(empty(c)&&n===0,'CLEANUP_READBACK_FAILED');
    lease=null;
    return {disabled:true,owned:owned.size,active:n,counts:c,dlqUnchanged:LANES.every(p=>c[sourceName(p)+'-dlq']===baseline[sourceName(p)+'-dlq'])};
@@ -181,12 +203,14 @@ async function main(){
  const diagnostic=args.includes('--diagnostic-warmed');
  require(args.length===0||args.length===(diagnostic?3:2)&&new Set(args).size===args.length&&args.includes('--execute')&&args.includes('--budget-reviewed'),'EXPLICIT_EXECUTE_AND_BUDGET_REVIEW_REQUIRED');
  const config=JSON.parse(await readFile(new URL('../wrangler.async-staging.jsonc',import.meta.url),'utf8'));
- const adapter=createRemote(config,process.env.CLOUDFLARE_API_TOKEN);
+ const adapter=createRemote(config,process.env.CLOUDFLARE_API_TOKEN,{onMetricGap:gap=>console.log(JSON.stringify({metricAgeGap:gap}))});
  const plan=await adapter.plan();console.log(JSON.stringify({plan,analytics:'adaptive usage; not account headroom or invoice'}));
  if(!args.length)return;
  let report;
+ let cleanup;
  try{await adapter.enable();report=await runEndurance(adapter.port,{warmupPolicy:diagnostic?'diagnostic-warmed':'strict',onWave:item=>console.log(JSON.stringify({waveEvidence:item}))});}
- finally{console.log(JSON.stringify({cleanup:await adapter.cleanup()}));}
+ finally{cleanup=await adapter.cleanup();console.log(JSON.stringify({cleanup}));}
+ require(cleanup.disabled===true&&cleanup.dlqUnchanged===true,'CLEANUP_NOT_QUALIFIED');
  console.log(JSON.stringify({report,usageAfter:await adapter.usage()}));
  if(!report.qualified)process.exitCode=2;
 }
