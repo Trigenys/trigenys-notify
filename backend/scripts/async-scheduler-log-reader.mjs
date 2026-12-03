@@ -44,7 +44,7 @@ export async function readSchedulerEvidence({token,from,to,http=fetch,now=Date.n
    records.push(s);
   }
   cursor=rows.at(-1).$metadata.id;
-  if(rows.length<pageSize){endOfResults=true;break;}
+  // Require an explicit empty page: a short page need not prove exhaustion.
  }
  const report=reconcileTicks(records,{asOf:to});
  return {...report,window:{from,to},retrievedAt:now(),pages,events:records.length,
