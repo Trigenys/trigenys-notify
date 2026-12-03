@@ -218,7 +218,20 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep,on
    });
    return {runId,observedAt:now(),flag:value,deployment:await deployment(),active:await active(),counts:await cleanupCounts(),waves,found:rows.length,qualification:'NOT_ESTABLISHED_BY_LEDGER'};
  }
- return {plan,enable,port,cleanup,inspectRun,usage:()=>inspectUsage(config,token,http,now())};
+ // Checkpoints carry no credentials. Attach only in an exclusive operator
+ // window, with an observed, unexpired lease and an identical deployment.
+ function snapshot(){require(lease&&baseline&&activeDeployment,'CHECKPOINT_UNAVAILABLE');return {lease,baseline:{...baseline},activeDeployment:{...activeDeployment}};}
+ async function attach(cp){
+   require(!lease&&cp&&typeof cp.lease==='string'&&/^until:[0-9]{13}$/.test(cp.lease)&&cp.activeDeployment&&cp.baseline,'CHECKPOINT_INVALID');
+   require(Number(cp.lease.slice(6))>now()&&Number(cp.lease.slice(6))-now()<=WINDOW,'LEASE_EXPIRED');
+   require(Object.keys(cp.baseline).length===6,'BASELINE_INVALID');
+   for(const p of LANES){require(cp.baseline[sourceName(p)]===0&&Number.isSafeInteger(cp.baseline[sourceName(p)+'-dlq'])&&cp.baseline[sourceName(p)+'-dlq']>=0,'BASELINE_INVALID');}
+   await settings(cp.lease);
+   require(sameDeployment(cp.activeDeployment,await deployment()),'DEPLOYMENT_DRIFT');
+   lease=cp.lease;baseline={...cp.baseline};activeDeployment={...cp.activeDeployment};
+   queues=await discover();await assertReady();
+ }
+ return {plan,enable,port,cleanup,inspectRun,snapshot,attach,usage:()=>inspectUsage(config,token,http,now())};
 }
 async function main(){
  const args=process.argv.slice(2);
