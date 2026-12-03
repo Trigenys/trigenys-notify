@@ -71,3 +71,33 @@ test('noncritical admission cannot consume the reserved critical project capacit
     await assert.rejects(persistJob(db,job('alpha',6,'critical'),now,limits),/ASYNC_CAPACITY_EXCEEDED/);
   }finally{close();}
 });
+
+test('quiet project is not penalized for future deferrals or expired unpublished work',async()=>{
+  const {db,sqlite,close}=routingDb('0016');try{
+    for(let i=1;i<=8;i++)await persistJob(db,job('alpha',i,'bulk'),now);
+    await persistJob(db,job('beta',1,'bulk'),now+1); // same ID, different tenant
+    await persistJob(db,job('gamma',1,'bulk'),now+1);
+    for(let i=2;i<=5;i++)await persistJob(db,job('beta',i,'bulk'),now+1);
+    sqlite.prepare("UPDATE notify_async_jobs SET due_at_ms=?,publish_after_ms=? WHERE project='beta' AND event_id<>?").run(now+120000,now+120000,job('beta',1).eventId);
+    await persistJob(db,{...job('gamma',2,'bulk'),expiresAt:now+10},now);
+    sqlite.prepare("UPDATE notify_async_jobs SET publish_after_ms=? WHERE project='gamma' AND event_id=?").run(now+300000,job('gamma',2).eventId);
+    const refs:JobRef[]=[];
+    assert.deepEqual(await publishDue(db,'bulk',{async send(r){refs.push(r);}},now+20,4),{published:4,failed:0});
+    assert.deepEqual(refs.map(r=>r.project),['alpha','beta','gamma','alpha']);
+    assert.equal(refs.filter(r=>r.eventId===job('alpha',1).eventId).length,3);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE project='beta' AND due_at_ms>? AND publish_token IS NOT NULL").get(now+20)?.n,0);
+  }finally{close();}
+});
+test('noisy tenant saturation preserves quiet tenant admission and critical reserve',async()=>{
+  const {db,sqlite,close}=routingDb('0016');try{
+    const limits={perProject:100,perPriority:1000,criticalReserve:10};
+    for(let i=1;i<=90;i++)await persistJob(db,job('alpha',i,'bulk'),now,limits);
+    await assert.rejects(persistJob(db,job('alpha',91,'bulk'),now,limits),/ASYNC_CAPACITY_EXCEEDED/);
+    for(const project of ['beta','gamma'])for(let i=1;i<=2;i++)await persistJob(db,job(project,i,'bulk'),now,limits);
+    assert.equal((await persistJob(db,job('alpha',91,'critical'),now,limits)).created,true);
+    const refs:JobRef[]=[];
+    await publishDue(db,'bulk',{async send(r){refs.push(r);}},now,6);
+    assert.deepEqual(refs.map(r=>r.project),['alpha','beta','gamma','alpha','beta','gamma']);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE project='alpha' AND priority='critical'").get()?.n,1);
+  }finally{close();}
+});
