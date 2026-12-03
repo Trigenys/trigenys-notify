@@ -178,15 +178,17 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
 }
 async function main(){
  const args=process.argv.slice(2);
- require(args.length===0||args.length===2&&args.includes('--execute')&&args.includes('--budget-reviewed'),'EXPLICIT_EXECUTE_AND_BUDGET_REVIEW_REQUIRED');
+ const diagnostic=args.includes('--diagnostic-warmed');
+ require(args.length===0||args.length===(diagnostic?3:2)&&new Set(args).size===args.length&&args.includes('--execute')&&args.includes('--budget-reviewed'),'EXPLICIT_EXECUTE_AND_BUDGET_REVIEW_REQUIRED');
  const config=JSON.parse(await readFile(new URL('../wrangler.async-staging.jsonc',import.meta.url),'utf8'));
  const adapter=createRemote(config,process.env.CLOUDFLARE_API_TOKEN);
  const plan=await adapter.plan();console.log(JSON.stringify({plan,analytics:'adaptive usage; not account headroom or invoice'}));
  if(!args.length)return;
  let report;
- try{await adapter.enable();report=await runEndurance(adapter.port);}
+ try{await adapter.enable();report=await runEndurance(adapter.port,{warmupPolicy:diagnostic?'diagnostic-warmed':'strict',onWave:item=>console.log(JSON.stringify({waveEvidence:item}))});}
  finally{console.log(JSON.stringify({cleanup:await adapter.cleanup()}));}
  console.log(JSON.stringify({report,usageAfter:await adapter.usage()}));
+ if(!report.qualified)process.exitCode=2;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{await main();}catch{console.error('NOTIFY_ENDURANCE_STOPPED; inspect staging flag, active jobs and queue metrics before retry');process.exitCode=1;}
