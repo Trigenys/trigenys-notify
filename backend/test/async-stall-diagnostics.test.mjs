@@ -107,3 +107,19 @@ test('cron cadence and propagation are distinct from Critical message latency',(
  assert.deepEqual(correlate(a,{...b,activationDeadline:b.activationDeadline+1}).signals,[{priority:'critical',code:'OBSERVATION_INCOMPLETE'}]);
  assert.deepEqual(correlate({...a,pumpTiming:timing},{...b,pumpTiming:recent}).signals,[{priority:'critical',code:'OBSERVATION_INCOMPLETE'}]);
 });
+
+test('scheduler assessment separates no work, propagation, uncertainty, configuration drift and suspected stall',()=>{
+ const empty=snapshot(now),later=snapshot(now+30000);
+ assert.equal(correlate(empty,later).scheduler.status,'no_eligible_work');
+ assert.equal(correlate(snapshot(now,{},false),snapshot(now+30000,{},false)).scheduler.status,'inactive');
+ assert.equal(correlate(snapshot(now,{},true,false),snapshot(now+30000,{},true,false)).scheduler.status,'manual_only');
+ assert.equal(correlate(snapshot(now,{},true,false,true),snapshot(now+30000,{},true,false,true)).scheduler.status,'unscheduled');
+ assert.equal(correlate(empty,{...later,pumpTiming:null}).scheduler.status,'observation_incomplete');
+ assert.equal(correlate(empty,{...later,activationDeadline:later.activationDeadline+1}).scheduler.status,'configuration_changed');
+ const recent={...empty.pumpTiming,readyAt:now+60000};
+ assert.equal(correlate({...empty,pumpTiming:recent},{...later,pumpTiming:recent}).scheduler.status,'propagating');
+ const x={due:1,oldestDue:now-40000};
+ assert.equal(correlate(snapshot(now,x),snapshot(now+30000,x)).scheduler.status,'observing');
+ const overdue={due:1,oldestDue:now-180000};
+ assert.equal(correlate(snapshot(now,overdue),snapshot(now+30000,overdue)).scheduler.status,'suspected_stall');
+});
