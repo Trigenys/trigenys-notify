@@ -7,6 +7,11 @@ on:
     types: [opened, reopened, ready_for_review, closed]
   workflow_dispatch:
     inputs:
+      report_only:
+        description: "Read-only issue reconciliation; no Project mutations"
+        required: false
+        type: boolean
+        default: false
       issue_number:
         description: "Optional Issue to resync; leave empty to bootstrap"
         required: false
@@ -19,6 +24,7 @@ permissions:
 
 jobs:
   sync-project:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.report_only }}
     permissions:
       contents: read
       issues: read
@@ -32,3 +38,13 @@ jobs:
       appfactory_ref: b1deb7b1069739879d7a4acb9cd3521bca835049
       config_path: .github/project-config.json
       issue_number: ${{ inputs.issue_number }}
+
+  reconcile-issues:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.report_only }}
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: EagleFox31/appfactory-project-automation/.github/workflows/reusable-issue-reconciliation.yml@bccd7a3a89e00133bdee60a983b99e8f5763c4f6
+    with:
+      appfactory_ref: bccd7a3a89e00133bdee60a983b99e8f5763c4f6
