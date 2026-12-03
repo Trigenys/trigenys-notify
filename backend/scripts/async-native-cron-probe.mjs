@@ -14,22 +14,26 @@ export function planCronProbe(now){
  const target=Math.ceil((now+16*60000)/60000)*60000,d=new Date(target);
  return {target,cron:[d.getUTCMinutes(),d.getUTCHours(),d.getUTCDate(),d.getUTCMonth()+1,'*'].join(' '),stop:target+120000};
 }
-export async function runCronProbe(port,{execute=false,now=Date.now,wait=sleep,onEvidence=()=>{}}={}){
+export async function runCronProbe(port,{execute=false,now=Date.now,wait=sleep,onEvidence=()=>{},signal}={}){
  const baseline=await port.preflight(),plan=planCronProbe(now());
  if(!execute)return {status:'PLAN_ONLY',baseline,plan};
  let attempted=false,observed=null,error=null,cleanup=null;
  try{
-  attempted=true;await port.install(plan.cron,baseline);
+  check(!signal?.aborted,'PROBE_INTERRUPTED');attempted=true;await port.install(plan.cron,baseline);
   // Measure from installation, not planning; abandon if the full propagation
   // allowance has been consumed by an unexpectedly slow setup.
   check(now()<=plan.target-15*60000,'PROPAGATION_WINDOW_LOST');
   await onEvidence({phase:'installed',plan,baseline});
+  // Do not poll the control plane throughout propagation. The wait is
+  // interruptible; verify the pinned scope before collecting evidence.
+  await wait(Math.max(0,plan.target-now()));
   while(now()<plan.stop){
+   check(!signal?.aborted,'PROBE_INTERRUPTED');
    await port.assertScope(baseline,plan.cron);
    const t=now();
    if(t>=plan.target){
     observed=await port.observe(plan.target-60000,t);
-    if(observed.retrieval==='VISIBLE_RESULTS_EXHAUSTED'&&observed.ticks.some(x=>x.status==='skipped'&&x.scheduledAt===plan.target&&x.scriptVersion===baseline.version)){
+    if(observed.retrieval==='VISIBLE_RESULTS_EXHAUSTED'&&observed.ticks.some(x=>x.status==='skipped'&&x.scheduledAt===plan.target&&x.startedAt>=plan.target&&x.startedAt<=plan.stop&&x.scriptVersion===baseline.version)){
      await onEvidence({phase:'observed',observed});break;
     }
    }
@@ -39,7 +43,7 @@ export async function runCronProbe(port,{execute=false,now=Date.now,wait=sleep,o
  finally{
   if(attempted)try{cleanup=await port.remove(plan.cron,baseline);}catch{cleanup={restored:false};}
  }
- const observedSkip=observed?.retrieval==='VISIBLE_RESULTS_EXHAUSTED'&&observed.ticks.some(x=>x.status==='skipped'&&x.scheduledAt===plan.target&&x.scriptVersion===baseline.version);
+ const observedSkip=observed?.retrieval==='VISIBLE_RESULTS_EXHAUSTED'&&observed.ticks.some(x=>x.status==='skipped'&&x.scheduledAt===plan.target&&x.startedAt>=plan.target&&x.startedAt<=plan.stop&&x.scriptVersion===baseline.version);
  return {status:cleanup?.restored!==true?'CLEANUP_UNVERIFIED':error?'INTERRUPTED':observedSkip?'NATIVE_SKIP_OBSERVED':'NOT_OBSERVED',plan,baseline,observed,error,cleanup};
 }
 export function createCronProbePort(token,{http=fetch}={}){
@@ -79,7 +83,7 @@ async function main(){
  const controller=new AbortController(),stop=()=>controller.abort();
  process.once('SIGINT',stop);process.once('SIGTERM',stop);
  try{
-  const result=await runCronProbe(createCronProbePort(process.env.CLOUDFLARE_API_TOKEN),{execute,wait:ms=>sleep(ms,undefined,{signal:controller.signal}),onEvidence:e=>console.log(JSON.stringify(e))});
+  const result=await runCronProbe(createCronProbePort(process.env.CLOUDFLARE_API_TOKEN),{execute,signal:controller.signal,wait:ms=>sleep(ms,undefined,{signal:controller.signal}),onEvidence:e=>console.log(JSON.stringify(e))});
   console.log(JSON.stringify(result,null,2));process.exitCode=['PLAN_ONLY','NATIVE_SKIP_OBSERVED'].includes(result.status)?0:1;
  }finally{process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);}
 }
