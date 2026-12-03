@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-import {sample,correlate} from '../scripts/async-stall-diagnostics.mjs';
+import {sample,correlate,scheduleTiming} from '../scripts/async-stall-diagnostics.mjs';
 import {expectedNames} from '../scripts/async-broker-health.mjs';
 const config=JSON.parse(readFileSync(new URL('../wrangler.async-staging.jsonc',import.meta.url),'utf8'));
 const now=1796300000000;
 const lane=(priority,fields={})=>({priority,due:0,oldestDue:null,backlog:0,oldestAgeMs:0,oldestBrokerAt:null,...fields});
-const snapshot=(time,critical={},active=true,pump=active,unscheduled=false)=>({observedAt:time,eligibilityObservedAt:time,queueActive:active,pumpActive:pump,pumpUnscheduled:unscheduled,lanes:[lane('critical',critical),lane('transactional'),lane('bulk')]});
+const snapshot=(time,critical={},active=true,pump=active,unscheduled=false)=>({observedAt:time,eligibilityObservedAt:time,queueActive:active,pumpActive:pump,pumpTiming:pump?{cron:'* * * * *',periodMs:60000,readyAt:now-3600000,revision:now-4500000}:null,activationDeadline:now+600000,pumpUnscheduled:unscheduled,lanes:[lane('critical',critical),lane('transactional'),lane('bulk')]});
 test('two independent observations detect outbox stall without broker traffic',()=>{
- const x={due:3,oldestDue:now-40000};
- assert.deepEqual(correlate(snapshot(now,x),snapshot(now+30000,x)).signals,[{priority:'critical',code:'SUSPECTED_OUTBOX_STALL',ageMs:70000}]);
+ const x={due:3,oldestDue:now-120000};
+ assert.deepEqual(correlate(snapshot(now,x),snapshot(now+30000,x)).signals,[{priority:'critical',code:'SUSPECTED_OUTBOX_STALL',ageMs:150000}]);
  assert.equal(correlate(snapshot(now,x),snapshot(now+30000,{...x,due:2})).signals.length,0);
  assert.equal(correlate(snapshot(now,x),snapshot(now+30000,x,false)).signals.length,0);
 });
@@ -85,4 +85,25 @@ test('native oldest timestamp is stable despite variable response delays',()=>{
  const a=snapshot(now,{backlog:2,oldestAgeMs:41000,oldestBrokerAt:now-40000},true,false);
  const b=snapshot(now+30000,{backlog:2,oldestAgeMs:73000,oldestBrokerAt:now-40000},true,false);
  assert.deepEqual(correlate(a,b).signals,[{priority:'critical',code:'SUSPECTED_BROKER_STALL',ageMs:73000}]);
+});
+
+test('cron cadence and propagation are distinct from Critical message latency',()=>{
+ const old={cron:'* * * * *',created_on:new Date(now-1800000).toISOString(),modified_on:new Date(now-1800000).toISOString()};
+ const timing=scheduleTiming([old],now);
+ assert.equal(timing.periodMs,60000);assert.equal(timing.readyAt,now-900000);
+ assert.equal(scheduleTiming([{...old,cron:'*/5 * * * *'}],now).periodMs,300000);
+ assert.equal(scheduleTiming([{...old,cron:'*/7 * * * *'}],now),null);
+ assert.equal(scheduleTiming([{...old,cron:'0 12 * * *'}],now),null);
+ assert.equal(scheduleTiming([{cron:'* * * * *'}],now),null);
+ assert.equal(scheduleTiming([old,old],now),null);
+ const x={due:1,oldestDue:now-40000};
+ assert.deepEqual(correlate(snapshot(now,x),snapshot(now+30000,x)).signals,[]);
+ const overdue={due:1,oldestDue:now-180000};
+ const a=snapshot(now,overdue),b=snapshot(now+30000,overdue);
+ assert.equal(correlate(a,b).signals[0].code,'SUSPECTED_OUTBOX_STALL');
+ const recent=scheduleTiming([{...old,modified_on:new Date(now-60000).toISOString()}],now);
+ assert.deepEqual(correlate({...a,pumpTiming:recent},{...b,pumpTiming:recent}).signals,[]);
+ assert.deepEqual(correlate({...a,pumpTiming:null},b).signals,[{priority:'critical',code:'OBSERVATION_INCOMPLETE'}]);
+ assert.deepEqual(correlate(a,{...b,activationDeadline:b.activationDeadline+1}).signals,[{priority:'critical',code:'OBSERVATION_INCOMPLETE'}]);
+ assert.deepEqual(correlate({...a,pumpTiming:timing},{...b,pumpTiming:recent}).signals,[{priority:'critical',code:'OBSERVATION_INCOMPLETE'}]);
 });
