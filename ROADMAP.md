@@ -32,12 +32,12 @@ Exit: staging tests prove recovery without silent loss, bounded concurrency, saf
 See [remote qualification evidence](docs/phase1-closure-evidence.md), [load qualification](docs/async-load-resilience.md), [operator authorization](docs/async-operator-authorization.md), and [observability](docs/async-observability.md). No phase 2 work until phase 1 exit gates are satisfied.
 
 - NTF-01/02: baseline and ADR exist; actual cost/SLO measurements and producer rollback contracts still open.
-- NTF-03/04: durable Telegram intake and outbox, queue transport, initial staging and duplicate tests validated. Remote scheduler recovery and production deployment remain open.
+- NTF-03/04: durable Telegram intake and outbox, queue transport, initial staging and duplicate tests validated. Remote native scheduler recovery qualified for all three synthetic lanes (PR #102); production deployment remains open.
 - NTF-05/06: tenant caps, lane isolation, Telegram shared budgets and concurrent D1 admission qualified; SMTP/WAHA shared guards and local deferral qualified against isolated D1 (PR #95). Additional paths and real provider limits open.
 - NTF-07: Auth #25 restored and live PKCE verified; temporary reviewer grant, project isolation, rearm denial and fresh-token denial after role removal qualified with real Auth and recorded Cloudflare evidence. Natural Critical DLQ provenance and exact remote D1 rearm batch, idempotence, conflict and expiry protection qualified with a synthetic administrative actor. Positive live operator JWT + authenticated Cloudflare adapter rearm remains open; old-token invalidation is not established by fresh-token denial.
 - NTF-08: D1/native broker metrics implemented, native issue and queue/DLQ threshold policies enabled for isolated staging; test email receipt, real Critical alert/recovery and historical usage verified. Other lane alert lifecycle, real Worker incident delivery and silent-stall detection remain open.
-- NTF-09: simulated 300-job burst, real 108-job/216-reference multi-wave burst, real D1 admission contention and staging rollback qualified; warmed imbalanced 108-job benchmark passed Critical target; sustained remote capacity and remote scheduled recovery remain open.
-- NTF-10: blocked by the above gates; do not activate live async traffic.
+- NTF-09: simulated 300-job burst, real 108-job/216-reference multi-wave burst, real D1 admission contention and staging rollback qualified; warmed imbalanced 108-job benchmark passed Critical target; remote native scheduler recovery passed (three jobs, six ticks, zero duplicate attempts); sustained remote capacity and real provider pilot remain open.
+- NTF-10: read-only live deployment/schema and D1 Time Travel bookmark availability verified on 2026-12-03; isolated restore rehearsal and approved pilot remain open. Re-baseline against current live version at release; do not activate live async traffic.
 - Retention: terminal payload scrubbing and read-only retention preview verified; dedup archive migration 0016 and synthetic compaction verified in isolated D1. Policy ratification, producer horizons and production purge remain open.
 
 
