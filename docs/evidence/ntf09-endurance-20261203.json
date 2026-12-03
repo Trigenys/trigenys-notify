@@ -1,0 +1,302 @@
+{
+  "runId": "20261203000000000000000000000118",
+  "sourceRevision": "8c233b973a977609a7a3ceed09108ffb52c936bc",
+  "startedAt": 1796306130494,
+  "deadline": 1796307030494,
+  "activeDeployment": {
+    "id": "bef0c3f6-5663-4670-951a-9666ab049155",
+    "version": "a7cc718a-f860-453b-b820-2630268a5a06"
+  },
+  "scope": "isolated synthetic staging",
+  "execution": "exact merged modules via authorized Cloudflare control-plane HTTP bridge, seven independent invocations; Node SHA-256 IDs adapted to Web Crypto",
+  "qualified": true,
+  "jobs": 111,
+  "references": 222,
+  "thresholdsMs": {
+    "critical": 30000,
+    "transactional": 120000,
+    "bulk": 600000
+  },
+  "waves": [
+    {
+      "wave": 0,
+      "publishedAt": 1796306138632,
+      "completedAt": 1796306157991,
+      "intervalMs": null,
+      "accepted": 3,
+      "references": 6,
+      "objectivesMet": true,
+      "lanes": [
+        {
+          "priority": "critical",
+          "count": 1,
+          "p50Ms": 4160,
+          "p95Ms": 4160,
+          "maxMs": 4160
+        },
+        {
+          "priority": "transactional",
+          "count": 1,
+          "p50Ms": 4559,
+          "p95Ms": 4559,
+          "maxMs": 4559
+        },
+        {
+          "priority": "bulk",
+          "count": 1,
+          "p50Ms": 7541,
+          "p95Ms": 7541,
+          "maxMs": 7541
+        }
+      ]
+    },
+    {
+      "wave": 1,
+      "publishedAt": 1796306205649,
+      "completedAt": 1796306229441,
+      "intervalMs": 67017,
+      "accepted": 18,
+      "references": 36,
+      "objectivesMet": true,
+      "lanes": [
+        {
+          "priority": "critical",
+          "count": 3,
+          "p50Ms": 3086,
+          "p95Ms": 3771,
+          "maxMs": 3771
+        },
+        {
+          "priority": "transactional",
+          "count": 3,
+          "p50Ms": 3921,
+          "p95Ms": 4584,
+          "maxMs": 4584
+        },
+        {
+          "priority": "bulk",
+          "count": 12,
+          "p50Ms": 6340,
+          "p95Ms": 10779,
+          "maxMs": 10779
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "publishedAt": 1796306271705,
+      "completedAt": 1796306295494,
+      "intervalMs": 66056,
+      "accepted": 18,
+      "references": 36,
+      "objectivesMet": true,
+      "lanes": [
+        {
+          "priority": "critical",
+          "count": 3,
+          "p50Ms": 2227,
+          "p95Ms": 2891,
+          "maxMs": 2891
+        },
+        {
+          "priority": "transactional",
+          "count": 3,
+          "p50Ms": 3193,
+          "p95Ms": 3860,
+          "maxMs": 3860
+        },
+        {
+          "priority": "bulk",
+          "count": 12,
+          "p50Ms": 10632,
+          "p95Ms": 15644,
+          "maxMs": 15644
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "publishedAt": 1796306339395,
+      "completedAt": 1796306359499,
+      "intervalMs": 67690,
+      "accepted": 18,
+      "references": 36,
+      "objectivesMet": true,
+      "lanes": [
+        {
+          "priority": "critical",
+          "count": 3,
+          "p50Ms": 4790,
+          "p95Ms": 5479,
+          "maxMs": 5479
+        },
+        {
+          "priority": "transactional",
+          "count": 3,
+          "p50Ms": 5965,
+          "p95Ms": 6627,
+          "maxMs": 6627
+        },
+        {
+          "priority": "bulk",
+          "count": 12,
+          "p50Ms": 8290,
+          "p95Ms": 12603,
+          "maxMs": 12603
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "publishedAt": 1796306408999,
+      "completedAt": 1796306432605,
+      "intervalMs": 69604,
+      "accepted": 18,
+      "references": 36,
+      "objectivesMet": true,
+      "lanes": [
+        {
+          "priority": "critical",
+          "count": 3,
+          "p50Ms": 5358,
+          "p95Ms": 5957,
+          "maxMs": 5957
+        },
+        {
+          "priority": "transactional",
+          "count": 3,
+          "p50Ms": 6729,
+          "p95Ms": 7429,
+          "maxMs": 7429
+        },
+        {
+          "priority": "bulk",
+          "count": 12,
+          "p50Ms": 9089,
+          "p95Ms": 13547,
+          "maxMs": 13547
+        }
+      ]
+    },
+    {
+      "wave": 5,
+      "publishedAt": 1796306482719,
+      "completedAt": 1796306508549,
+      "intervalMs": 73720,
+      "accepted": 18,
+      "references": 36,
+      "objectivesMet": true,
+      "lanes": [
+        {
+          "priority": "critical",
+          "count": 3,
+          "p50Ms": 7256,
+          "p95Ms": 7931,
+          "maxMs": 7931
+        },
+        {
+          "priority": "transactional",
+          "count": 3,
+          "p50Ms": 3389,
+          "p95Ms": 4078,
+          "maxMs": 4078
+        },
+        {
+          "priority": "bulk",
+          "count": 12,
+          "p50Ms": 10784,
+          "p95Ms": 15288,
+          "maxMs": 15288
+        }
+      ]
+    },
+    {
+      "wave": 6,
+      "publishedAt": 1796306555875,
+      "completedAt": 1796306576040,
+      "intervalMs": 73156,
+      "accepted": 18,
+      "references": 36,
+      "objectivesMet": true,
+      "lanes": [
+        {
+          "priority": "critical",
+          "count": 3,
+          "p50Ms": 4366,
+          "p95Ms": 5032,
+          "maxMs": 5032
+        },
+        {
+          "priority": "transactional",
+          "count": 3,
+          "p50Ms": 5587,
+          "p95Ms": 6277,
+          "maxMs": 6277
+        },
+        {
+          "priority": "bulk",
+          "count": 12,
+          "p50Ms": 7775,
+          "p95Ms": 12035,
+          "maxMs": 12035
+        }
+      ]
+    }
+  ],
+  "transientAgeResamples": [
+    {
+      "wave": 0,
+      "attempts": 1
+    },
+    {
+      "wave": 2,
+      "attempts": 2
+    },
+    {
+      "wave": 6,
+      "attempts": 2
+    }
+  ],
+  "independentReadback": {
+    "observedAt": 1796306619421,
+    "valid": true,
+    "rows": 111,
+    "acceptedOnceScrubbed": 111,
+    "flag": "false",
+    "bindings": 5,
+    "schedules": 0,
+    "public": false,
+    "preview": false,
+    "active": 0,
+    "sourceCounts": [
+      0,
+      0,
+      0
+    ],
+    "dlqCountsBefore": [
+      2,
+      2,
+      0
+    ],
+    "dlqCountsAfter": [
+      2,
+      2,
+      0
+    ]
+  },
+  "adaptiveAccountDayUsage": {
+    "before": {
+      "queueBillableOperations": 686,
+      "d1RowsRead": 26031,
+      "d1RowsWritten": 3698,
+      "workerRequests": 4111
+    },
+    "after": {
+      "queueBillableOperations": 1245,
+      "d1RowsRead": 29268,
+      "d1RowsWritten": 4978,
+      "workerRequests": 4211
+    },
+    "caveat": "account-wide sampled metrics; not exact attributable test cost, subscription confirmation, or invoice"
+  }
+}
