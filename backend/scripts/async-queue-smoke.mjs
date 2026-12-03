@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 // Isolated workerd broker and D1; all credentials and destinations are synthetic.
-const key='I'.repeat(48);
+const key='I'.repeat(48),quietKey='Q'.repeat(48);
 const names={critical:'notify-async-critical-staging',transactional:'notify-async-transactional-staging',bulk:'notify-async-bulk-staging'};
 const producers=Object.fromEntries(Object.entries(names).map(([p,queueName])=>['NOTIFY_ASYNC_'+p.toUpperCase(),{queueName}]));
 const consumers=Object.fromEntries(Object.values(names).map(queue=>[queue,{maxBatchSize:5,maxBatchTimeout:1,maxRetries:0,deadLetterQueue:queue+'-dlq'}]));
@@ -19,12 +19,12 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   d1Databases:{NOTIFY_DB:'async-smoke'},
   queueProducers:producers,queueConsumers:consumers,
   bindings:{
-    NOTIFY_ASYNC_ENABLED:'true',NOTIFY_ASYNC_QUEUE_ENV:'staging',NOTIFY_ASYNC_TELEGRAM_PROJECTS_JSON:JSON.stringify({fixture:true}),
+    NOTIFY_ASYNC_ENABLED:'true',NOTIFY_ASYNC_QUEUE_ENV:'staging',NOTIFY_ASYNC_TELEGRAM_PROJECTS_JSON:JSON.stringify({fixture:true,'fixture-quiet-a':true}),
     NOTIFY_ASYNC_KEYRING_JSON:JSON.stringify({active:'test',encryption:{test:Buffer.alloc(32,1).toString('base64')},fingerprint:Buffer.alloc(32,2).toString('base64')}),
-    TELEGRAM_DISPATCH_ENABLED:'true',TELEGRAM_FIXTURE_INGEST_KEY:key,
+    TELEGRAM_DISPATCH_ENABLED:'true',TELEGRAM_FIXTURE_INGEST_KEY:key,TELEGRAM_FIXTURE_QUIET_A_INGEST_KEY:quietKey,
     TELEGRAM_FIXTURE_BOT_TOKEN:'123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef',
     TELEGRAM_PROJECTS_JSON:JSON.stringify({fixture:{enabled:true,botTokenSecret:'TELEGRAM_FIXTURE_BOT_TOKEN',
-      callbackPrefixes:['test:ack'],limits:{perHour:60,perRecipientPerHour:10}}})
+      callbackPrefixes:['test:ack'],limits:{perHour:60,perRecipientPerHour:10}},'fixture-quiet-a':{enabled:true,botTokenSecret:'TELEGRAM_FIXTURE_BOT_TOKEN',callbackPrefixes:['test:ack'],limits:{perHour:60,perRecipientPerHour:10}}})
   },
   outboundService:async(request)=>{
     const url=new URL(request.url);
@@ -99,6 +99,32 @@ try{
   assert.equal(legacy.status,409);
   assert.equal(received.length,2);
   await assert.rejects(db.prepare("DELETE FROM notify_async_jobs WHERE project='fixture' AND event_id=?1").bind(bad.id).run(),/PROTECTED_ASYNC_JOB/);
+  // Real routed v2 requests, distinct credentials, shared event identity.
+  const quietBase='http://localhost/v2/dispatch/fixture-quiet-a/telegram',sharedId='c'.repeat(64);
+  const primary=event(sharedId,'fixture tenant primary'),quiet={...primary,project:'fixture-quiet-a',message:{...primary.message,text:'fixture tenant quiet'}};
+  const submitQuiet=(body,auth=quietKey)=>mf.dispatchFetch(quietBase,{method:'POST',headers:{'x-notify-auth':auth,'content-type':'application/json'},body:JSON.stringify(body)});
+  const quietStatus=(auth=quietKey)=>mf.dispatchFetch(quietBase+'/'+sharedId,{headers:{'x-notify-auth':auth}});
+  assert.equal((await submitQuiet(quiet,key)).status,401);
+  assert.equal((await submitQuiet(primary)).status,400);
+  assert.equal((await post(primary)).status,202);
+  assert.equal((await quietStatus()).status,404);
+  assert.equal((await submitQuiet(quiet)).status,202);
+  assert.equal((await quietStatus(key)).status,401);
+  assert.equal((await mf.dispatchFetch(base+'/'+sharedId,{headers:{'x-notify-auth':quietKey}})).status,401);
+  await waitState(sharedId,'accepted');
+  const quietDeadline=Date.now()+15000;
+  let quietState;
+  do{const response=await quietStatus();assert.equal(response.status,200);quietState=await response.json();if(quietState.state==='accepted')break;await sleep(100);}while(Date.now()<quietDeadline);
+  assert.equal(quietState.state,'accepted');
+  assert.equal((await post(primary)).status,202);
+  assert.equal((await submitQuiet(quiet)).status,202);
+  await producer.send({...ref,eventId:sharedId});await producer.send({...ref,project:'fixture-quiet-a',eventId:sharedId});
+  await sleep(2200);
+  assert.equal(received.filter(x=>x.text==='fixture tenant primary').length,1);
+  assert.equal(received.filter(x=>x.text==='fixture tenant quiet').length,1);
+  const sharedRows=(await db.prepare("SELECT project,state,attempts,sealed_payload FROM notify_async_jobs WHERE event_id=?1 ORDER BY project").bind(sharedId).all()).results;
+  assert.deepEqual(sharedRows.map(x=>[x.project,x.state,x.attempts,x.sealed_payload]),[['fixture','accepted',1,null],['fixture-quiet-a','accepted',1,null]]);
+  console.log('Authenticated multi-tenant v2 smoke passed: distinct keys, cross-tenant denial, shared event ID, duplicate replay fenced, two synthetic provider calls.');
   console.log('Async broker + D1 smoke passed: authenticated intake, queue consumption, callbacks, duplicate suppression and ambiguous outcome; zero real sends.');
 }finally{await mf.dispose();}
 
