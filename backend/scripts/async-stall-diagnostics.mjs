@@ -8,6 +8,22 @@ const MIN_INTERVAL=30000, MAX_INTERVAL=120000;
 const databaseId='6b9f0fb8-84fd-4d6f-b7fe-0a1b264b54ad';
 const sql="SELECT priority,count(*) AS due,min(max(due_at_ms,publish_after_ms)) AS oldestDue FROM notify_async_jobs WHERE state='pending' AND due_at_ms<=?1 AND publish_after_ms<=?1 AND expires_at_ms>?1 GROUP BY priority";
 const validCount=n=>Number.isSafeInteger(n)&&n>=0;
+const CRON_PROPAGATION_MS=15*60000;
+// Deliberately support only a single evenly spaced staging minute trigger.
+// Unknown cron grammar or missing revision timestamps must not be interpreted
+// as a healthy or stalled scheduler.
+export function scheduleTiming(schedules,now){
+  if(!Array.isArray(schedules)||schedules.length!==1)return null;
+  const s=schedules[0];
+  if(typeof s?.cron!=='string')return null;
+  const cron=s.cron.trim().replace(/\s+/g,' ');
+  const match=/^\*\/([1-9]\d?) \* \* \* \*$/.exec(cron);
+  const minutes=cron==='* * * * *'?1:match?Number(match[1]):0;
+  if(!minutes||60%minutes!==0)return null;
+  const created=Date.parse(s.created_on),modified=Date.parse(s.modified_on??s.created_on);
+  if(!Number.isSafeInteger(created)||!Number.isSafeInteger(modified)||created<=0||modified<created||modified>now)return null;
+  return {cron,periodMs:minutes*60000,readyAt:modified+CRON_PROPAGATION_MS,revision:modified};
+}
 
 export async function sample(config,token,http=fetch,clock=Date.now){
   const readTime=typeof clock==='function'?clock:()=>clock;
@@ -45,10 +61,12 @@ export async function sample(config,token,http=fetch,clock=Date.now){
   // A manual queue smoke has no scheduled pump. A timed activation
   // without a trigger is a configuration gap, not proof of a stuck pump.
   const pumpActive=timed&&schedules.schedules.length>0;
+  const pumpTiming=pumpActive?scheduleTiming(schedules.schedules,observedAt):null;
+  const activationDeadline=timed?Number(match[1]):null;
   const rows=db?.[0]?.results;
   if(db?.length!==1||db[0].success!==true||!Array.isArray(rows)||new Set(rows.map(r=>r.priority)).size!==rows.length||
     rows.some(r=>!priorities.includes(r.priority)||!validCount(r.due)||r.due===0||!validCount(r.oldestDue)||r.oldestDue>now))throw Error('D1_HEALTH_UNAVAILABLE');
-  return {observedAt,eligibilityObservedAt:now,queueActive,pumpActive,pumpUnscheduled:timed&&!pumpActive,lanes:priorities.map(priority=>{
+  return {observedAt,eligibilityObservedAt:now,queueActive,pumpActive,pumpTiming,activationDeadline,pumpUnscheduled:timed&&!pumpActive,lanes:priorities.map(priority=>{
     const row=rows.find(x=>x.priority===priority),q=broker.queues.find(x=>x.priority===priority&&!x.dlq);
     return {priority,due:row?.due??0,oldestDue:row?.oldestDue??null,
       backlog:q&&!q.unavailable?q.count:null,oldestAgeMs:q&&!q.unavailable?q.oldestAgeMs:null,oldestBrokerAt:q&&!q.unavailable?q.oldestMessageTimestampMs??null:null};
@@ -67,7 +85,18 @@ export function correlate(first,second){
     if(!first.queueActive||!second.queueActive)continue;
     const limit=THRESHOLDS[priority];
     if(a.due>0&&b.due>=a.due&&a.oldestDue===b.oldestDue&&first.eligibilityObservedAt-a.oldestDue>=limit&&a.backlog===0&&b.backlog===0){
-      if(first.pumpActive&&second.pumpActive)signals.push({priority,code:'SUSPECTED_OUTBOX_STALL',ageMs:second.eligibilityObservedAt-b.oldestDue});
+      if(first.pumpActive&&second.pumpActive){
+        const x=first.pumpTiming,y=second.pumpTiming;
+        if(!x||!y||x.cron!==y.cron||x.revision!==y.revision||x.periodMs!==y.periodMs||
+           first.activationDeadline!==second.activationDeadline){
+          signals.push({priority,code:'OBSERVATION_INCOMPLETE'});continue;
+        }
+        // Wait for propagation, then allow two full nominal cron intervals
+        // with eligible work. The lane age limit is not a cron heartbeat SLA.
+        const eligibleSince=Math.max(a.oldestDue,x.readyAt);
+        if(first.eligibilityObservedAt-eligibleSince>=Math.max(limit,2*x.periodMs))
+          signals.push({priority,code:'SUSPECTED_OUTBOX_STALL',ageMs:second.eligibilityObservedAt-b.oldestDue});
+      }
       else if(first.pumpUnscheduled&&second.pumpUnscheduled)signals.push({priority,code:'OUTBOX_PUMP_UNSCHEDULED',ageMs:second.eligibilityObservedAt-b.oldestDue});
     }
     // Equal oldest timestamps across observations suggest no oldest-message progress;
