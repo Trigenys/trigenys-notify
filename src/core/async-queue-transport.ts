@@ -1,5 +1,5 @@
 import type {NotifyDatabase} from './group-routing.js';
-import {claimDelivery,finishDelivery,publishDue,reconcileJobs,rearmContendedReference,
+import {claimDelivery,finishDelivery,publishDue,reconcileJobs,rearmContendedReference,reconcileStaleClaims,
   type AsyncPriority,type AsyncChannel,type JobRef,type DeliveryClaim,type DeliveryOutcome,type QueueProducer} from './async-outbox.js';
 
 export const ASYNC_PRIORITIES=['critical','transactional','bulk'] as const;
@@ -12,7 +12,7 @@ export const PRODUCTION_QUEUE_NAMES={critical:'notify-async-critical',transactio
 export type QueueTopology=Readonly<Record<AsyncPriority,string>>;
 export type QueueBindings=Record<AsyncPriority,QueueProducer>;
 /** Structural subset of Cloudflare Message/MessageBatch; testable without Workers globals. */
-export interface QueueMessage {body:unknown;ack():void;retry(options?:{delaySeconds?:number}):void;}
+export interface QueueMessage {body:unknown;attempts?:number;ack():void;retry(options?:{delaySeconds?:number}):void;}
 export interface QueueBatch {queue:string;messages:readonly QueueMessage[];}
 /** The caller must supply a real, policy-aware adapter. No default/fake acceptance. */
 export type DeliveryExecutor=(claim:DeliveryClaim)=>Promise<DeliveryOutcome>;
@@ -34,12 +34,32 @@ export function queuePriority(name:string,topology:QueueTopology=ASYNC_QUEUE_NAM
  * Exceptions from an actual provider boundary are ambiguous, never blind retries. */
 export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execute:DeliveryExecutor,clock:()=>number=Date.now,topology:QueueTopology=ASYNC_QUEUE_NAMES){
   const priority=queuePriority(batch.queue,topology);
-  const stats={acked:0,retried:0,claimed:0,uncertain:0};
+  const stats={acked:0,retried:0,claimed:0,uncertain:0,staleReconciled:0,contended:0,
+    failures:{claim:0,rearm:0,reconcile:0,finish:0,ack:0,retry:0}};
   for(const msg of batch.messages){
     const ref=parseQueueRef(msg.body);
     if(!priority||!ref||ref.priority!==priority){msg.retry({delaySeconds:60});stats.retried++;continue;}
+    let phase:keyof typeof stats.failures='claim';
     try{
-      const claim=await claimDelivery(db,ref,clock());
+      let claim=await claimDelivery(db,ref,clock());
+      if(!claim){
+        phase='rearm';
+        if(await rearmContendedReference(db,ref,clock())){
+          // A lost finish response can leave one sending row blocking this
+          // lane. Recover expired claims without depending on a cron tick.
+          phase='reconcile';
+          const released=await reconcileStaleClaims(db,clock(),priority);
+          stats.staleReconciled+=released;
+          if(released){phase='claim';claim=await claimDelivery(db,ref,clock());}
+          if(!claim){
+            stats.contended++;
+            // Native max_retries=3: preserve the next attempt until the
+            // current 60s claim lease can expire. Early attempts stay fast.
+            const delay=Number.isSafeInteger(msg.attempts)&&msg.attempts!>=3?61:priority==='critical'?2:5;
+            phase='retry';msg.retry({delaySeconds:delay});stats.retried++;continue;
+          }
+        }
+      }
       if(claim){
         stats.claimed++;
         let outcome:DeliveryOutcome;
@@ -49,15 +69,14 @@ export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execu
           try{outcome=await execute(claim);}
           catch{outcome={kind:'uncertain'};}
         }
-        const state=await finishDelivery(db,claim,outcome,clock());
+        phase='finish';const state=await finishDelivery(db,claim,outcome,clock());
         if(state==='uncertain')stats.uncertain++;
-      }else if(await rearmContendedReference(db,ref,clock())){
-        msg.retry({delaySeconds:priority==='critical'?2:5});stats.retried++;continue;
       }
       // A null claim is not a failure: D1 retains pending work for reconciliation,
       // or another consumer owns it, or a terminal tombstone already exists.
-      msg.ack();stats.acked++;
+      phase='ack';msg.ack();stats.acked++;
     }catch{
+      stats.failures[phase]++;
       // Never call the provider again from this catch. An outstanding sending claim
       // is fenced and eventually reconciled as uncertain.
       msg.retry({delaySeconds:60});stats.retried++;
