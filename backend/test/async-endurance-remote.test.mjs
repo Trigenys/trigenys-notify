@@ -18,7 +18,7 @@ test('reject production, unexpected provider binding and changed DLQ baseline',(
  assert.throws(()=>checkDlq({...baseline,[names[1]]:1},baseline),/DLQ_CHANGED/);
  assert.throws(()=>nativeCounts({queues:queues.slice(1)}),/METRICS_INCOMPLETE/);
 });
-function mock(){
+function mock(runRows=[]){
  let current=structuredClone(bindings);const calls=[];
  const http=async(url,init)=>{
    const u=new URL(url),p=u.pathname,method=init.method??'GET';calls.push({p,method});
@@ -35,7 +35,7 @@ function mock(){
    if(p.endsWith('/metrics'))return response({backlog_count:0,backlog_bytes:0,oldest_message_timestamp_ms:0});
    if(p.endsWith('/query')){
      const b=JSON.parse(init.body);assert.ok(b.params.length<=100);if(current.find(b=>b.name===flag).text==='false')assert.match(b.sql,/^SELECT /);
-     return response([{success:true,results:b.sql.startsWith('SELECT count')?[{n:0}]:[]}]);
+     return response([{success:true,results:b.sql.startsWith('SELECT count')?[{n:0}]:b.sql.startsWith('SELECT event_id,priority,state,attempts,payload_hash')?runRows.filter(r=>b.params.includes(r.event_id)):[]}]);
    }
    if(p.endsWith('/messages/batch')){const b=JSON.parse(init.body);assert.equal(b.messages.length%2,0);assert.ok(b.messages.length<=24);return response({});}
    if(p.endsWith('/graphql')){
@@ -71,4 +71,18 @@ test('transient missing age is resampled without hiding missing counters or DLQ 
  const bad=mk(null);bad.queues[0].unavailable=true;
  await assert.rejects(readQualificationCounts(async()=>bad,{baseline,wait:async()=>{}}),/METRICS_INCOMPLETE/);
  assert.equal(nativeCounts(mk(null),{requireAge:false})[names[0]],1);
+});
+
+test('interrupted run inspection is read-only and cannot establish qualification',async()=>{
+ const runId='a'.repeat(32),refs=[...makeWave(runId,0),...makeWave(runId,1)];
+ const rows=refs.map(x=>({event_id:x.eventId,priority:x.priority,state:'accepted',attempts:1,owned:1,scrubbed:1}));
+ const m=mock(rows),adapter=createRemote(config,'fixture',{http:m.http,now:()=>now});
+ const report=await adapter.inspectRun(runId);
+ assert.equal(report.found,21);assert.equal(report.waves[0].acceptedOnceScrubbed,3);
+ assert.equal(report.waves[1].acceptedOnceScrubbed,18);assert.equal(report.waves[2].found,0);
+ assert.equal(report.qualification,'NOT_ESTABLISHED_BY_LEDGER');assert.equal(report.flag,'false');
+ assert.ok(m.calls.every(c=>c.method==='GET'||c.method==='POST'&&c.p.endsWith('/query')));
+ await assert.rejects(adapter.inspectRun('invalid'),/INVALID_WAVE/);
+ const bad=mock([{...rows[0],owned:0}]);
+ await assert.rejects(createRemote(config,'fixture',{http:bad.http,now:()=>now}).inspectRun(runId),/RUN_LEDGER_MISMATCH/);
 });
