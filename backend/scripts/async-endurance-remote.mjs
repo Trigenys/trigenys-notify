@@ -41,7 +41,7 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
  validateScope(config);require(typeof token==='string'&&token.trim(),'EXISTING_CREDENTIAL_REQUIRED');
  const base='https://api.cloudflare.com/client/v4/accounts/'+ACCOUNT;
  const worker='/workers/scripts/'+config.name;
- let lease=null, baseline=null, queues=null, initial=null;
+ let lease=null, baseline=null, queues=null, initial=null, initialDeployment=null, activeDeployment=null;
  const owned=new Map();
  async function request(path,method='GET',body){
    const form=body instanceof FormData;
@@ -66,6 +66,12 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
    require(Array.isArray(c.schedules)&&c.schedules.length===0&&u.enabled===false&&u.previews_enabled===false,'ISOLATION_DRIFT');
    return s.bindings;
  }
+ async function deployment(){
+   const d=(await request(worker+'/deployments')).deployments?.[0];
+   require(d&&typeof d.id==='string'&&d.versions?.length===1&&d.versions[0].percentage===100&&typeof d.versions[0].version_id==='string','DEPLOYMENT_UNKNOWN');
+   return {id:d.id,version:d.versions[0].version_id};
+ }
+ const sameDeployment=(a,b)=>a&&b&&a.id===b.id&&a.version===b.version;
  async function discover(){
    const wanted=expectedNames(config),found=new Map();
    for(let page=1;page<=20;page++){
@@ -84,25 +90,27 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep}={
    await request(worker+'/settings','PATCH',body);
  }
  async function plan(){
-   initial=await settings('false');
+   initial=await settings('false');initialDeployment=await deployment();
    queues=await discover();
    baseline=await counts();
    require(empty(baseline)&&await active()===0,'STAGING_NOT_IDLE');
-   return {baseline,usage:await inspectUsage(config,token,http,now()),jobs:111,references:222,windowMs:WINDOW};
+   return {baseline,deployment:initialDeployment,usage:await inspectUsage(config,token,http,now()),jobs:111,references:222,windowMs:WINDOW};
  }
  async function enable(){
    require(initial&&baseline&&queues&&!lease,'PLAN_REQUIRED');
    // Re-read immediately before mutation; never overwrite unrelated bindings.
    const latest=await settings('false');
+   require(sameDeployment(initialDeployment,await deployment()),'DEPLOYMENT_DRIFT');
    const current=await counts();checkDlq(current,baseline);
    require(empty(current)&&await active()===0,'STAGING_NOT_IDLE');
    lease='until:'+(now()+WINDOW);
    // Record intent before PATCH so a lost response can be reconciled in cleanup.
    await patch(latest.map(b=>b.name===FLAG?{...b,text:lease}:b));
-   await settings(lease);
+   await settings(lease);activeDeployment=await deployment();
  }
  async function assertLease(){
    require(lease&&now()<Number(lease.slice(6)),'LEASE_EXPIRED');await settings(lease);
+   require(sameDeployment(activeDeployment,await deployment()),'DEPLOYMENT_DRIFT');
  }
  async function assertReady(){
    await assertLease();const c=await counts();checkDlq(c,baseline);
