@@ -32,25 +32,45 @@ export function queuePriority(name:string,topology:QueueTopology=ASYNC_QUEUE_NAM
 /** Acknowledge each reference only after D1 has decided its fate. Invalid references go through
  * broker retries/DLQ; D1 remains authoritative for valid refs (including early or duplicate refs).
  * Exceptions from an actual provider boundary are ambiguous, never blind retries. */
-export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execute:DeliveryExecutor,clock:()=>number=Date.now,topology:QueueTopology=ASYNC_QUEUE_NAMES){
+export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execute:DeliveryExecutor,clock:()=>number=Date.now,topology:QueueTopology=ASYNC_QUEUE_NAMES,timingClock?:()=>number){
   const priority=queuePriority(batch.queue,topology);
   const stats={acked:0,retried:0,claimed:0,uncertain:0,staleReconciled:0,contended:0,
     failures:{claim:0,rearm:0,reconcile:0,finish:0,ack:0,retry:0}};
+  // Optional staging diagnostics. Fixed phase names, no job identifiers,
+  // raw errors or extra storage/network calls. A timing failure must never
+  // change delivery, retry or acknowledgement decisions.
+  const phases=['claim','rearm','reconcile','execute','finish'] as const;
+  type TimedPhase=typeof phases[number];
+  const timing=timingClock?Object.fromEntries(phases.map(p=>[p,{calls:0,samples:0,invalidSamples:0,totalMs:0,maxMs:0}])) as Record<TimedPhase,{calls:number;samples:number;invalidSamples:number;totalMs:number;maxMs:number}>:undefined;
+  const readTiming=():number=>{try{return timingClock?.()??NaN;}catch{return NaN;}};
+  function measure<T>(phase:TimedPhase,work:()=>Promise<T>):Promise<T>{
+    if(!timing)return work();
+    const item=timing[phase];item.calls++;
+    const started=readTiming();
+    return (async()=>{
+      try{return await work();}
+      finally{
+        const ended=readTiming(),ms=ended-started;
+        if(!Number.isFinite(started)||!Number.isFinite(ended)||!Number.isFinite(ms)||ms<0||ms>900000)item.invalidSamples++;
+        else{const rounded=Math.round(ms);item.samples++;item.totalMs+=rounded;item.maxMs=Math.max(item.maxMs,rounded);}
+      }
+    })();
+  }
   for(const msg of batch.messages){
     const ref=parseQueueRef(msg.body);
     if(!priority||!ref||ref.priority!==priority){msg.retry({delaySeconds:60});stats.retried++;continue;}
     let phase:keyof typeof stats.failures='claim';
     try{
-      let claim=await claimDelivery(db,ref,clock());
+      let claim=await measure('claim',()=>claimDelivery(db,ref,clock()));
       if(!claim){
         phase='rearm';
-        if(await rearmContendedReference(db,ref,clock())){
+        if(await measure('rearm',()=>rearmContendedReference(db,ref,clock()))){
           // A lost finish response can leave one sending row blocking this
           // lane. Recover expired claims without depending on a cron tick.
           phase='reconcile';
-          const released=await reconcileStaleClaims(db,clock(),priority);
+          const released=await measure('reconcile',()=>reconcileStaleClaims(db,clock(),priority));
           stats.staleReconciled+=released;
-          if(released){phase='claim';claim=await claimDelivery(db,ref,clock());}
+          if(released){phase='claim';claim=await measure('claim',()=>claimDelivery(db,ref,clock()));}
           if(!claim){
             stats.contended++;
             // Native max_retries=3: preserve the next attempt until the
@@ -66,10 +86,10 @@ export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execu
         // An expired job cannot start a provider call. finishDelivery will scrub its payload.
         if(clock()>=claim.expiresAt)outcome={kind:'retry',delayMs:1000};
         else{
-          try{outcome=await execute(claim);}
+          try{const current=claim;outcome=await measure('execute',()=>execute(current));}
           catch{outcome={kind:'uncertain'};}
         }
-        phase='finish';const state=await finishDelivery(db,claim,outcome,clock());
+        phase='finish';const current=claim;const state=await measure('finish',()=>finishDelivery(db,current,outcome,clock()));
         if(state==='uncertain')stats.uncertain++;
       }
       // A null claim is not a failure: D1 retains pending work for reconciliation,
@@ -82,7 +102,7 @@ export async function consumeAsyncBatch(db:NotifyDatabase,batch:QueueBatch,execu
       msg.retry({delaySeconds:60});stats.retried++;
     }
   }
-  return stats;
+  return timing?{...stats,phaseTiming:timing}:stats;
 }
 /** Isolate priority publishers so a bulk queue outage cannot block critical publication.
  * Each lane has bounded work. Caller must provide a scheduler and bind all queues. */
