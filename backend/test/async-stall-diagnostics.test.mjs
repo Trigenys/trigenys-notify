@@ -6,8 +6,8 @@ import {sample,correlate} from '../scripts/async-stall-diagnostics.mjs';
 import {expectedNames} from '../scripts/async-broker-health.mjs';
 const config=JSON.parse(readFileSync(new URL('../wrangler.async-staging.jsonc',import.meta.url),'utf8'));
 const now=1796300000000;
-const lane=(priority,fields={})=>({priority,due:0,oldestDue:null,backlog:0,oldestAgeMs:0,...fields});
-const snapshot=(time,critical={},active=true)=>({observedAt:time,active,lanes:[lane('critical',critical),lane('transactional'),lane('bulk')]});
+const lane=(priority,fields={})=>({priority,due:0,oldestDue:null,backlog:0,oldestAgeMs:0,oldestBrokerAt:null,...fields});
+const snapshot=(time,critical={},active=true,pump=active,unscheduled=false)=>({observedAt:time,eligibilityObservedAt:time,queueActive:active,pumpActive:pump,pumpUnscheduled:unscheduled,lanes:[lane('critical',critical),lane('transactional'),lane('bulk')]});
 test('two independent observations detect outbox stall without broker traffic',()=>{
  const x={due:3,oldestDue:now-40000};
  assert.deepEqual(correlate(snapshot(now,x),snapshot(now+30000,x)).signals,[{priority:'critical',code:'SUSPECTED_OUTBOX_STALL',ageMs:70000}]);
@@ -15,9 +15,9 @@ test('two independent observations detect outbox stall without broker traffic',(
  assert.equal(correlate(snapshot(now,x),snapshot(now+30000,x,false)).signals.length,0);
 });
 test('persistent broker backlog is suspected only when oldest timestamp does not advance',()=>{
- const a=snapshot(now,{backlog:5,oldestAgeMs:40000});
- assert.equal(correlate(a,snapshot(now+30000,{backlog:5,oldestAgeMs:70000})).signals[0].code,'SUSPECTED_BROKER_STALL');
- assert.equal(correlate(a,snapshot(now+30000,{backlog:5,oldestAgeMs:50000})).signals.length,0);
+ const a=snapshot(now,{backlog:5,oldestAgeMs:40000,oldestBrokerAt:now-40000});
+ assert.equal(correlate(a,snapshot(now+30000,{backlog:5,oldestAgeMs:70000,oldestBrokerAt:now-40000})).signals[0].code,'SUSPECTED_BROKER_STALL');
+ assert.equal(correlate(a,snapshot(now+30000,{backlog:5,oldestAgeMs:50000,oldestBrokerAt:now-20000})).signals.length,0);
  assert.equal(correlate(a,snapshot(now+30000,{backlog:5,oldestAgeMs:null})).signals[0].code,'OBSERVATION_INCOMPLETE');
  assert.throws(()=>correlate(a,snapshot(now+1)),/INVALID_SAMPLE_INTERVAL/);
 });
@@ -33,12 +33,13 @@ test('real API shape adapter only uses isolated SELECT and read-only metric/sett
      return response([{success:true,results:[{priority:'critical',due:3,oldestDue:now-40000}]}]);
    }
    assert.equal(init.method??'GET','GET');
+   if(u.pathname.endsWith('/schedules'))return response({schedules:[]});
    if(u.pathname.endsWith('/settings'))return response({bindings:[{name:'NOTIFY_DB',type:'d1',id:config.d1_databases[0].database_id},{name:'NOTIFY_ASYNC_STAGING_ENABLED',type:'plain_text',text:'true'}]});
    if(u.searchParams.has('page'))return response(names.map((queue_name,i)=>({queue_name,queue_id:ids[i]})));
    return response({backlog_count:0,backlog_bytes:0,oldest_message_timestamp_ms:0});
  };
  const result=await sample(config,'fixture',http,now);
- assert.equal(result.active,true);assert.equal(result.lanes[0].due,3);assert.equal(result.lanes[0].backlog,0);assert.equal(calls.length,9);
+ assert.equal(result.queueActive,true);assert.equal(result.pumpActive,false);assert.equal(result.lanes[0].due,3);assert.equal(result.lanes[0].backlog,0);assert.equal(calls.length,10);
  assert.doesNotMatch(JSON.stringify(result),/fixture/);
  await assert.rejects(sample({...config,d1_databases:[{binding:'NOTIFY_DB',database_id:'production'}]},'fixture',http,now),/INVALID_STAGING_CONFIG/);
 });
@@ -60,7 +61,8 @@ test('actual SQLite excludes deferred publication and measures eligibility from 
       const b=JSON.parse(init.body);
       return response([{success:true,results:db.prepare(b.sql).all({'?1':b.params[0]})}]);
     }
-    if(u.pathname.endsWith('/settings'))return response({bindings:[{name:'NOTIFY_DB',type:'d1',id:config.d1_databases[0].database_id},{name:'NOTIFY_ASYNC_STAGING_ENABLED',type:'plain_text',text:'true'}]});
+    if(u.pathname.endsWith('/schedules'))return response({schedules:[]});
+   if(u.pathname.endsWith('/settings'))return response({bindings:[{name:'NOTIFY_DB',type:'d1',id:config.d1_databases[0].database_id},{name:'NOTIFY_ASYNC_STAGING_ENABLED',type:'plain_text',text:'true'}]});
     if(u.searchParams.has('page'))return response(names.map((queue_name,i)=>({queue_name,queue_id:(i+1).toString(16).padStart(32,'0')})));
     return response({backlog_count:0,backlog_bytes:0,oldest_message_timestamp_ms:0});
   };
@@ -71,4 +73,16 @@ test('actual SQLite excludes deferred publication and measures eligibility from 
   assert.equal(b.lanes[0].due,2);
   assert.equal(correlate(a,b).signals.length,0);
  }finally{db.close();}
+});
+
+test('manual queue-only mode never reports a scheduled outbox stall; missing cron is a distinct gap',()=>{
+ const x={due:1,oldestDue:now-40000};
+ assert.deepEqual(correlate(snapshot(now,x,true,false),snapshot(now+30000,x,true,false)).signals,[]);
+ assert.deepEqual(correlate(snapshot(now,x,true,false,true),snapshot(now+30000,x,true,false,true)).signals,[{priority:'critical',code:'OUTBOX_PUMP_UNSCHEDULED',ageMs:70000}]);
+ assert.deepEqual(correlate(snapshot(now,x,true,true),snapshot(now+30000,x,true,false,true)).signals,[]);
+});
+test('native oldest timestamp is stable despite variable response delays',()=>{
+ const a=snapshot(now,{backlog:2,oldestAgeMs:41000,oldestBrokerAt:now-40000},true,false);
+ const b=snapshot(now+30000,{backlog:2,oldestAgeMs:73000,oldestBrokerAt:now-40000},true,false);
+ assert.deepEqual(correlate(a,b).signals,[{priority:'critical',code:'SUSPECTED_BROKER_STALL',ageMs:73000}]);
 });
