@@ -1,9 +1,10 @@
 import {readFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {expectedNames,inspectBroker} from './async-broker-health.mjs';
 import {inspectUsage} from './async-usage.mjs';
-import {LANES,runEndurance} from './async-endurance.mjs';
+import {LANES,runEndurance,makeWave,WAVE_TOTAL} from './async-endurance.mjs';
 
 const ACCOUNT='28007ba3301ed34cfeb04c2a19b68e9f';
 const DATABASE='6b9f0fb8-84fd-4d6f-b7fe-0a1b264b54ad';
@@ -196,20 +197,45 @@ export function createRemote(config,token,{http=fetch,now=Date.now,wait=sleep,on
    lease=null;
    return {disabled:true,owned:owned.size,active:n,counts:c,dlqUnchanged:LANES.every(p=>c[sourceName(p)+'-dlq']===baseline[sourceName(p)+'-dlq'])};
  }
- return {plan,enable,port,cleanup,usage:()=>inspectUsage(config,token,http,now())};
+ // Read-only recovery of known deterministic run IDs. A terminal ledger
+ // cannot reconstruct publication timestamps or prove broker latency.
+ async function inspectRun(runId){
+   const expected=Array.from({length:WAVE_TOTAL+1},(_,wave)=>makeWave(runId,wave).map(r=>({...r,wave}))).flat();
+   const current=await request(worker+'/settings');
+   const value=current.bindings?.find(b=>b.name===FLAG)?.text;
+   require(value==='false'||value==='true'||typeof value==='string'&&/^until:[0-9]{13}$/.test(value),'FLAG_UNKNOWN');
+   await settings(value);
+   const rows=[];
+   for(let i=0;i<expected.length;i+=50){
+     const chunk=expected.slice(i,i+50);
+     rows.push(...await query("SELECT event_id,priority,state,attempts,payload_hash=event_id AS owned,sealed_payload IS NULL AS scrubbed FROM notify_async_jobs WHERE project='fixture' AND channel='telegram' AND event_id IN ("+chunk.map(()=>'?').join(',')+")",chunk.map(r=>r.eventId)));
+   }
+   require(new Set(rows.map(r=>r.event_id)).size===rows.length&&rows.every(r=>r.owned===1&&expected.some(x=>x.eventId===r.event_id&&x.priority===r.priority)&&['pending','sending','accepted','expired','dead','uncertain'].includes(r.state)&&Number.isInteger(r.attempts)&&r.attempts>=0&&(r.scrubbed===0||r.scrubbed===1)),'RUN_LEDGER_MISMATCH');
+   const waves=Array.from({length:WAVE_TOTAL+1},(_,wave)=>{
+     const refs=expected.filter(r=>r.wave===wave),found=rows.filter(r=>refs.some(x=>x.eventId===r.event_id));
+     const states=Object.fromEntries(['pending','sending','accepted','expired','dead','uncertain'].map(state=>[state,found.filter(r=>r.state===state).length]));
+     return {wave,expected:refs.length,found:found.length,states,acceptedOnceScrubbed:found.filter(r=>r.state==='accepted'&&r.attempts===1&&r.scrubbed===1).length,duplicateAttempts:found.filter(r=>r.attempts>1).length};
+   });
+   return {runId,observedAt:now(),flag:value,deployment:await deployment(),active:await active(),counts:await cleanupCounts(),waves,found:rows.length,qualification:'NOT_ESTABLISHED_BY_LEDGER'};
+ }
+ return {plan,enable,port,cleanup,inspectRun,usage:()=>inspectUsage(config,token,http,now())};
 }
 async function main(){
  const args=process.argv.slice(2);
  const diagnostic=args.includes('--diagnostic-warmed');
- require(args.length===0||args.length===(diagnostic?3:2)&&new Set(args).size===args.length&&args.includes('--execute')&&args.includes('--budget-reviewed'),'EXPLICIT_EXECUTE_AND_BUDGET_REVIEW_REQUIRED');
+ const inspectOnly=args.length===2&&args[0]==='--inspect-run';
+ require(inspectOnly||args.length===0||args.length===(diagnostic?3:2)&&new Set(args).size===args.length&&args.includes('--execute')&&args.includes('--budget-reviewed'),'EXPLICIT_EXECUTE_AND_BUDGET_REVIEW_REQUIRED');
  const config=JSON.parse(await readFile(new URL('../wrangler.async-staging.jsonc',import.meta.url),'utf8'));
  const adapter=createRemote(config,process.env.CLOUDFLARE_API_TOKEN,{onMetricGap:gap=>console.log(JSON.stringify({metricAgeGap:gap}))});
+ if(inspectOnly){console.log(JSON.stringify(await adapter.inspectRun(args[1]),null,2));return;}
  const plan=await adapter.plan();console.log(JSON.stringify({plan,analytics:'adaptive usage; not account headroom or invoice'}));
  if(!args.length)return;
- let report;
- let cleanup;
- try{await adapter.enable();report=await runEndurance(adapter.port,{warmupPolicy:diagnostic?'diagnostic-warmed':'strict',onWave:item=>console.log(JSON.stringify({waveEvidence:item}))});}
- finally{cleanup=await adapter.cleanup();console.log(JSON.stringify({cleanup}));}
+ const runId=randomUUID().replaceAll('-','');
+ console.log(JSON.stringify({runStarted:{runId,startedAt:Date.now(),expectedJobs:111,expectedReferences:222}}));
+ let report,cleanup,phase='activation';
+ try{await adapter.enable();phase='qualification';report=await runEndurance(adapter.port,{runId,warmupPolicy:diagnostic?'diagnostic-warmed':'strict',onWave:item=>console.log(JSON.stringify({runId,waveEvidence:item}))});}
+ catch(e){console.error(JSON.stringify({runId,phase,reason:/^[A-Z_0-9]{1,80}$/.test(e?.message??'')?e.message:'CONTROL_PLANE_FAILURE'}));throw e;}
+ finally{try{cleanup=await adapter.cleanup();console.log(JSON.stringify({runId,cleanup}));}catch(e){console.error(JSON.stringify({runId,phase:'cleanup',reason:/^[A-Z_0-9]{1,80}$/.test(e?.message??'')?e.message:'CLEANUP_CONTROL_PLANE_FAILURE'}));throw e;}}
  require(cleanup.disabled===true&&cleanup.dlqUnchanged===true,'CLEANUP_NOT_QUALIFIED');
  console.log(JSON.stringify({report,usageAfter:await adapter.usage()}));
  if(!report.qualified)process.exitCode=2;
