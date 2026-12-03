@@ -137,3 +137,35 @@ test('consumer reports bounded failure phase without raw exceptions or blind res
     const duplicate=message(base);await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[duplicate.msg]},async()=>{calls++;return {kind:'accepted'};},()=>now+1000);assert.equal(calls,1);
   }finally{close();}
 });
+
+
+test('optional staging phase timings measure awaits without exposing job identity or changing delivery',async()=>{
+  const {db,close}=routingDb('0016');try{
+    await put(db);const m=message(base);let t=0;
+    const report=await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[m.msg]},async()=>({kind:'accepted'}),()=>now,ASYNC_QUEUE_NAMES,()=>{t+=7;return t;});
+    assert.deepEqual(m.actions,['ack']);assert.equal(report.acked,1);
+    assert.ok(report.phaseTiming);
+    for(const phase of ['claim','execute','finish'] as const)assert.deepEqual(report.phaseTiming[phase],{calls:1,samples:1,invalidSamples:0,totalMs:7,maxMs:7});
+    assert.deepEqual(report.phaseTiming.rearm,{calls:0,samples:0,invalidSamples:0,totalMs:0,maxMs:0});
+    assert.deepEqual(report.phaseTiming.reconcile,report.phaseTiming.rearm);
+    assert.doesNotMatch(JSON.stringify(report),new RegExp(base.eventId));
+    const replay=message(base);
+    const plain=await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[replay.msg]},async()=>{throw Error('unexpected execute');},()=>now);
+    assert.equal('phaseTiming' in plain,false);assert.deepEqual(replay.actions,['ack']);
+  }finally{close();}
+});
+test('failed and invalid timing observations never suppress durable failure or acknowledgement',async()=>{
+  const {db,close}=routingDb('0016');try{
+    await put(db);const m=message(base);
+    const report=await consumeAsyncBatch(db,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[m.msg]},async()=>({kind:'accepted'}),()=>now,ASYNC_QUEUE_NAMES,()=>{throw Error('private-timer');});
+    assert.deepEqual(m.actions,['ack']);assert.ok(report.phaseTiming);
+    assert.deepEqual(report.phaseTiming.finish,{calls:1,samples:0,invalidSamples:1,totalMs:0,maxMs:0});
+    assert.doesNotMatch(JSON.stringify(report),/private-timer/);
+    const badDb={prepare(){throw Error('private-db');},async batch(){throw Error('private-db');}};
+    const bad=message(base);let t=0;
+    const failed=await consumeAsyncBatch(badDb,{queue:ASYNC_QUEUE_NAMES.transactional,messages:[bad.msg]},async()=>{throw Error('unexpected execute');},()=>now,ASYNC_QUEUE_NAMES,()=>{t+=11;return t;});
+    assert.deepEqual(bad.actions,['retry:60']);assert.equal(failed.failures.claim,1);
+    assert.ok(failed.phaseTiming);assert.deepEqual(failed.phaseTiming.claim,{calls:1,samples:1,invalidSamples:0,totalMs:11,maxMs:11});
+    assert.doesNotMatch(JSON.stringify(failed),/private-db/);
+  }finally{close();}
+});
