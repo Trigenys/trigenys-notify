@@ -114,7 +114,7 @@ const scheduler=new Miniflare(convertV4MiniflareOptions({
   compatibilityDate:'2026-10-20',compatibilityFlags:['nodejs_compat'],
   d1Databases:{NOTIFY_DB:'async-scheduler-smoke'},
   queueProducers:producers,queueConsumers:consumers,
-  bindings:{NOTIFY_ASYNC_STAGING_ENABLED:'true'},
+  bindings:{NOTIFY_ASYNC_STAGING_ENABLED:'until:'+(Date.now()+30*60*1000)},
   outboundService:async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');}
 }));
 try{
@@ -168,3 +168,30 @@ try{
   assert.deepEqual((await rows()).results,observed,'second scheduled invocation must not replay terminal jobs');
   console.log('Scheduled recovery smoke passed: real workerd handler, missing publications recovered in all three lanes, expired job scrubbed, stale claim fenced, repeated tick safe.');
 }finally{await scheduler.dispose();}
+
+// A missing schema makes a real workerd invocation fail if it reaches D1.
+// With no valid time window it must return without touching D1 or queues.
+for(const [mode,value,expectSuccess] of [
+  ['manual-only','true',true],
+  ['expired','until:'+(Date.now()-1000),true],
+  ['too-far','until:'+(Date.now()+60*60*1000),true],
+  ['malformed','until:bad',true],
+  ['disabled','false',true],
+  ['active-with-missing-schema','until:'+(Date.now()+30*60*1000),false]
+]){
+  const isolated=new Miniflare(convertV4MiniflareOptions({
+    modules:true,script:bundle.outputFiles[0].text,
+    compatibilityDate:'2026-10-20',compatibilityFlags:['nodejs_compat'],
+    d1Databases:{NOTIFY_DB:'scheduler-window-'+mode},
+    queueProducers:producers,queueConsumers:consumers,
+    bindings:{NOTIFY_ASYNC_STAGING_ENABLED:value},
+    outboundService:async()=>{throw Error('UNEXPECTED_PROVIDER_CALL');}
+  }));
+  try{
+    const worker=await isolated.getWorker();
+    let successful=false;
+    try{successful=(await worker.scheduled({cron:'* * * * *'})).outcome==='ok';}catch{}
+    assert.equal(successful,expectSuccess,'scheduled activation/failure: '+mode);
+  }finally{await isolated.dispose();}
+}
+console.log('Scheduled window smoke passed: manual-only, expired, invalid, oversized and disabled windows inert; active D1 failure observable.');
