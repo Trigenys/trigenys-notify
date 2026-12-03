@@ -87,10 +87,14 @@ export async function runOpenTrace(port,{runId=randomUUID().replaceAll('-',''),s
          check(deadline);
          await port.assertNoNewDlq(baseline,s);check(deadline);
          await port.pump(s);check(deadline);
-         if(done&&arrivals.every(a=>a.status==='admitted')){
-           const refs=arrivals.flatMap(a=>a.refs);
+         // Inspect only acknowledged admissions. A seed may still be in
+         // flight; its rows are not part of this immutable observation scope.
+         const admitted=arrivals.filter(a=>a.status==='admitted');
+         if(admitted.length){
+           const refs=admitted.flatMap(a=>a.refs);
            rows=await port.observe(refs,s);check(deadline);
-           if(checkRows(refs,rows,arrivals,clock(),objectiveMs,deadline)&&await port.drained(s)){
+           const accepted=checkRows(refs,rows,admitted,clock(),objectiveMs,deadline);
+           if(accepted&&done&&admitted.length===arrivals.length&&await port.drained(s)){
              await port.assertNoNewDlq(baseline,s);check(deadline);return;
            }
          }

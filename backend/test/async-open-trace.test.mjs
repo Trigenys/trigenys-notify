@@ -7,7 +7,7 @@ const fixture=()=>{const ledger=[],seeds=[];let pumps=0;
  const port={preflight:async()=>({}),assertNoNewDlq:async()=>{},seed:async(refs,ctx)=>{
   seeds.push(ctx);for(const r of refs)ledger.push({project:r.project,channel:r.channel,priority:r.priority,event_id:r.eventId,owned:1,created_at_ms:ctx.startedAt,expires_at_ms:ctx.deadline,updated_at_ms:ctx.startedAt,state:'pending',attempts:0,scrubbed:0,tokenCleared:1,publishCleared:1,delivery_deadline_ms:null});
  },pump:async()=>{pumps++;for(const row of ledger)if(row.state==='pending')Object.assign(row,{state:'accepted',attempts:1,scrubbed:1,updated_at_ms:Date.now()});},
- observe:async()=>ledger.map(r=>({...r})),drained:async()=>ledger.every(r=>r.state==='accepted')};
+ observe:async refs=>ledger.filter(r=>refs.some(f=>f.eventId===r.event_id)).map(r=>({...r})),drained:async()=>ledger.every(r=>r.state==='accepted')};
  return {port,ledger,seeds,pumps:()=>pumps};};
 test('deterministic trace is bounded, unique and tenant-balanced by design',()=>{
  const trace=makeTrace(runId,24),all=trace.flat();
@@ -51,7 +51,7 @@ test('ambiguous seed failure is counted separately and no later arrivals start',
  assert.equal(calls,1);assert.equal(report.reason,'PORT_FAILURE');assert.equal(report.failedSlots,1);assert.equal(report.cancelledSlots,1);assert.equal(report.qualified,false);
 });
 test('invalid terminal evidence cannot qualify; evidence callback failure also fails closed',async()=>{
- const f=fixture(),bad=await runOpenTrace({...f.port,observe:async()=>{const rows=await f.port.observe();rows[0].attempts=2;return rows;}},opts);
+ const f=fixture(),bad=await runOpenTrace({...f.port,observe:async refs=>{const rows=await f.port.observe(refs);rows[0].attempts=2;return rows;}},opts);
  assert.equal(bad.qualified,false);assert.equal(bad.reason,'TRACE_LEDGER_MISMATCH');
  const g=fixture(),report=await runOpenTrace(g.port,{...opts,onEvidence:()=>{throw Error('EVIDENCE_UNAVAILABLE');}});
  assert.equal(report.qualified,false);assert.equal(report.reason,'EVIDENCE_UNAVAILABLE');
@@ -68,4 +68,21 @@ test('DLQ drift fails before any admission, without reporting unknown acceptance
  const f=fixture(),report=await runOpenTrace({...f.port,assertNoNewDlq:async()=>{throw Error('DLQ_CHANGED');}},opts);
  assert.equal(report.reason,'DLQ_CHANGED');assert.equal(report.qualified,false);assert.equal(report.cancelledSlots,2);
  assert.equal(report.acceptedJobs,null);assert.equal(f.seeds.length,0);
+});
+
+test('invalid terminal evidence stops the trace before the next arrival',async()=>{
+ const f=fixture(),scopes=[];
+ const report=await runOpenTrace({...f.port,observe:async refs=>{
+   scopes.push(refs.length);
+   const rows=await f.port.observe(refs);rows[0].attempts=2;return rows;
+ }},{...opts,intervalMs:1500,maxLatenessMs:1000,budgetMs:6000});
+ assert.equal(report.qualified,false);assert.equal(report.reason,'TRACE_LEDGER_MISMATCH');
+ assert.equal(report.admittedJobs,4);assert.equal(report.cancelledSlots,1);
+ assert.equal(f.seeds.length,1);assert.deepEqual(scopes,[4]);assert.equal(report.acceptedJobs,null);
+});
+test('latency objective is enforced while later arrivals are still scheduled',async()=>{
+ const f=fixture();
+ const report=await runOpenTrace({...f.port,pump:async()=>{}},{...opts,intervalMs:1500,maxLatenessMs:1000,budgetMs:6000,objectiveMs:100});
+ assert.equal(report.qualified,false);assert.equal(report.reason,'TRACE_LATENCY_OBJECTIVE_FAILED');
+ assert.equal(report.admittedJobs,4);assert.equal(report.cancelledSlots,1);assert.equal(f.seeds.length,1);
 });
