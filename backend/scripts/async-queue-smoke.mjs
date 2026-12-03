@@ -226,6 +226,26 @@ try{
     drained:async()=>{if(await active()!==0)return false;await sleep(1200);return await active()===0;}
   },{mode:'local'});
   assert.equal(report.jobs,111);assert.equal(report.references,222);assert.equal(report.waves.length,6);
+  // Same event ID in different projects is legal. A reference must retain
+  // its tenant identity across the real broker and D1 composite key.
+  const at=Date.now(),tenants=['fixture-noisy','fixture-quiet-a','fixture-quiet-b','fixture-denied'];
+  const shared='f'.repeat(64);
+  const refs=tenants.flatMap(project=>Array.from({length:project==='fixture-noisy'?6:1},(_,i)=>({
+    project,channel:'telegram',priority:'bulk',eventId:i===0?shared:(i+100).toString(16).padStart(64,'0')
+  })));
+  await db.batch(refs.map(r=>db.prepare("INSERT INTO notify_async_jobs(project,channel,event_id,priority,payload_hash,sealed_payload,state,created_at_ms,expires_at_ms,due_at_ms,publish_after_ms,updated_at_ms) VALUES(?1,'telegram',?2,'bulk',?2,'v1.test.AAAA.AAAA','pending',?3,?4,?3,?3,?3)").bind(r.project,r.eventId,at,at+120000)));
+  await run(); // actual staging scheduled handler publishes at most ten Bulk jobs
+  const multiRows=async()=>(await db.prepare("SELECT project,event_id,state,attempts,sealed_payload FROM notify_async_jobs WHERE project IN (?1,?2,?3,?4) ORDER BY project,event_id").bind(...tenants).all()).results;
+  const stop=Date.now()+20000;let multi;
+  do{multi=await multiRows();if(multi.length===refs.length&&multi.every(r=>['accepted','dead'].includes(r.state)))break;await sleep(100);}while(Date.now()<stop);
+  assert.equal(multi.length,9);
+  assert.ok(multi.every(r=>r.attempts===1&&r.sealed_payload===null&&r.state===(r.project==='fixture-denied'?'dead':'accepted')));
+  assert.equal(multi.filter(r=>r.event_id===shared).length,4);
+  for(const r of refs)await ports.bulk.send(r);
+  await sleep(2200);
+  assert.deepEqual(await multiRows(),multi);
+  console.log('Multi-tenant staging smoke passed: 8 accepted, one explicitly denied, shared event ID isolated, repeated refs fenced; no real provider.');
+
   console.log('Accelerated local endurance (not remote): '+JSON.stringify(report));
 
 }finally{await scheduler.dispose();}

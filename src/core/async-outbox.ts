@@ -87,7 +87,8 @@ export async function publishDue(db:NotifyDatabase,priority:AsyncPriority,queue:
         AND candidate.due_at_ms<=?2 AND candidate.publish_after_ms<=?2 AND candidate.expires_at_ms>?2
         ORDER BY (SELECT count(*) FROM notify_async_jobs AS active
           WHERE active.project=candidate.project AND active.priority=candidate.priority
-          AND (active.state='sending' OR (active.state='pending' AND active.publish_after_ms>?2))),
+          AND (active.state='sending' OR (active.state='pending' AND active.due_at_ms<=?2
+            AND active.expires_at_ms>?2 AND active.publish_after_ms>?2))),
           candidate.due_at_ms,candidate.created_at_ms,candidate.rowid LIMIT 1)
       RETURNING project,channel,event_id,priority`).bind(priority,now,token,now+PUBLISH_LEASE).first<PublishedRow>();
     if(!row)break;
