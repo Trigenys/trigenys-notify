@@ -38,7 +38,7 @@ export default {
       console.warn('notify.async_staging_inactive',{queue:batch.queue,batchSize:batch.messages.length,reason,retryDelaySeconds:60});
       batch.retryAll({delaySeconds:60});return;
     }
-    const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,executeSynthetic);
+    const stats=await consumeAsyncBatch(env.NOTIFY_DB,batch,executeSynthetic,Date.now,undefined,()=>performance.now());
     console.info('notify.async_batch',stats);
   },
   async scheduled(event:ScheduledController,env:Env):Promise<void>{
