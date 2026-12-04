@@ -50,3 +50,47 @@ test('foreign version cannot consume or pass a pinned telemetry page',async()=>{
  const m=mock([],[[{...event('batch','b1'),$workers:{...event('batch','b1').$workers,scriptVersion:{id:'other-version'}}}]]);
  await assert.rejects(readConsumerEvidence({...options,http:m.http}),/TELEMETRY_SCOPE_OR_SHAPE_INVALID/);
 });
+
+test('empty retrieval is explicitly limited and never a successful qualification',async()=>{
+ const r=await readConsumerEvidence({...options,http:mock([[]],[[]]).http});
+ assert.equal(r.retrieval.status,'VISIBLE_RESULTS_EXHAUSTED');
+ assert.equal(r.visibleEvidence.status,'LIMITED_VISIBLE_EVIDENCE');
+ assert.deepEqual(r.visibleEvidence.limitations,['NO_CORRELATED_INVOCATIONS','PHASE_COVERAGE_INCOMPLETE']);
+ assert.equal(r.visibleEvidence.campaignQualification,'NOT_ESTABLISHED_BY_TELEMETRY');
+});
+const phase=(calls=1,totalMs=0)=>({calls,samples:calls,invalidSamples:0,totalMs,maxMs:totalMs});
+function instrumentedBatch(id='b1',requestId='private-request'){
+ const a=event('batch',id,requestId);
+ a.source.phaseTiming={claim:phase(1,5),rearm:phase(0),reconcile:phase(0),execute:phase(),finish:phase(1,3)};
+ return a;
+}
+test('missing phase coverage, zero-duration observations and uncertain sampling are distinct',async()=>{
+ const a=instrumentedBatch(),n=event('native','n1');
+ const r=await readConsumerEvidence({...options,http:mock([[n],[]],[[a],[]]).http});
+ const e=r.visibleEvidence;
+ assert.equal(e.timing.observed,1);
+ assert.deepEqual(e.phaseCoverage.execute,{observedInvocations:1,zeroDurationInvocations:1});
+ assert.deepEqual(e.phaseCoverage.reconcile,{observedInvocations:0,zeroDurationInvocations:0});
+ assert.deepEqual(e.limitations,['PHASE_COVERAGE_INCOMPLETE','SAMPLING_UNCERTAINTY']);
+ assert.equal(e.campaignQualification,'NOT_ESTABLISHED_BY_TELEMETRY');
+});
+test('all visible phases do not certify a campaign even with unit sampling',async()=>{
+ const a=instrumentedBatch(),n=event('native','n1');
+ a.source.phaseTiming.rearm=phase(1,3);a.source.phaseTiming.reconcile=phase(1,4);
+ a.sampleInterval=1;n.sampleInterval=1;
+ const r=await readConsumerEvidence({...options,http:mock([[n],[]],[[a],[]]).http});
+ assert.equal(r.visibleEvidence.status,'VISIBLE_PHASE_EVIDENCE_PRESENT');
+ assert.deepEqual(r.visibleEvidence.limitations,[]);
+ assert.equal(r.visibleEvidence.campaignQualification,'NOT_ESTABLISHED_BY_TELEMETRY');
+ assert.doesNotMatch(JSON.stringify(r),/private-/);
+});
+test('invalid phase timing and failed native invocation cannot be interpreted as positive evidence',async()=>{
+ const a=instrumentedBatch(),n=event('native','n1');
+ a.source.phaseTiming.claim.calls=2;n.$workers.outcome='exception';
+ a.sampleInterval=1;n.sampleInterval=1;
+ const r=await readConsumerEvidence({...options,http:mock([[n],[]],[[a],[]]).http,maxPages:1});
+ assert.equal(r.counts.correlated,1);assert.equal(r.visibleEvidence.timing.invalid_timing,1);
+ assert.equal(r.visibleEvidence.nonOk,1);
+ assert.deepEqual(r.visibleEvidence.limitations,['PAGE_LIMIT_REACHED','NON_OK_INVOCATIONS','MISSING_OR_INVALID_TIMING','PHASE_COVERAGE_INCOMPLETE']);
+ assert.equal(r.visibleEvidence.phaseCoverage.claim.observedInvocations,0);
+});
