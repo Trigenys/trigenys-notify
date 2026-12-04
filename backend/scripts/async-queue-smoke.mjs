@@ -233,6 +233,35 @@ try{
   const ports=Object.fromEntries(await Promise.all(LANES.map(async p=>[p,await scheduler.getQueueProducer('NOTIFY_ASYNC_'+p.toUpperCase())])));
   const active=async()=>Number((await db.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE state IN ('pending','sending')").first()).n);
   const ready=async()=>{assert.equal(await active(),0);};
+  // Exercise consumer-side reconciliation through the actual local broker,
+  // independently of the scheduled pump. Both fixtures are synthetic.
+  const staleId='d'.repeat(64),dueId='e'.repeat(64),reconcileAt=Date.now();
+  await db.batch([staleId,dueId].map((id,i)=>db.prepare(`INSERT INTO notify_async_jobs
+    (project,channel,event_id,priority,payload_hash,sealed_payload,state,attempts,created_at_ms,expires_at_ms,
+     due_at_ms,publish_after_ms,delivery_token,delivery_deadline_ms,updated_at_ms)
+    VALUES('fixture','telegram',?1,'bulk',?1,'v1.test.AAAA.AAAA',?2,?3,?4,?5,?4,?4,?6,?7,?4)`)
+    .bind(id,i===0?'sending':'pending',i===0?1:0,reconcileAt-10000,reconcileAt+120000,
+      i===0?'abandoned-local-consumer-claim':null,i===0?reconcileAt-1000:null)));
+  const readReconciliation=async()=>(await db.prepare(`SELECT event_id,state,attempts,sealed_payload,delivery_token,delivery_deadline_ms
+    FROM notify_async_jobs WHERE project='fixture' AND channel='telegram' AND event_id IN (?1,?2) ORDER BY event_id`)
+    .bind(staleId,dueId).all()).results;
+  const beforeReconciliation=await readReconciliation();
+  assert.deepEqual(beforeReconciliation.map(r=>[r.state,r.attempts]),[['sending',1],['pending',0]]);
+  await ports.bulk.send({project:'fixture',channel:'telegram',priority:'bulk',eventId:dueId});
+  let reconciled;const reconcileDeadline=Date.now()+15000;
+  do{
+    reconciled=await readReconciliation();
+    if(reconciled.length===2&&reconciled[0].state==='uncertain'&&reconciled[1].state==='accepted')break;
+    await sleep(100);
+  }while(Date.now()<reconcileDeadline);
+  assert.deepEqual(reconciled.map(r=>[r.state,r.attempts,r.sealed_payload,r.delivery_token,r.delivery_deadline_ms]),
+    [['uncertain',1,null,null,null],['accepted',1,null,null,null]]);
+  // Repeated references must not reopen an ambiguous or accepted delivery.
+  for(const id of [staleId,dueId])await ports.bulk.send({project:'fixture',channel:'telegram',priority:'bulk',eventId:id});
+  await sleep(2200);
+  assert.deepEqual(await readReconciliation(),reconciled);
+  await ready();
+  console.log('Consumer reconciliation smoke passed: real local workerd queue, expired Bulk lease fenced, pending job accepted once, duplicate references leave terminal ledger unchanged; no scheduler or provider.');
   const report=await runEndurance({
     preflight:async()=>{await ready();return {};},
     assertReady:ready,
