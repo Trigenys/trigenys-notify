@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "bundle:check": "wrangler deploy --config wrangler.production.jsonc --dry-run --outdir .wrangler-dry-run",
     "dev": "wrangler dev --config wrangler.production.jsonc",
-    "test:async-queues": "node scripts/async-queue-smoke.mjs",
+    "test:async-queues": "node scripts/async-queue-evidence-runner.mjs",
     "ops:async-broker-health": "node scripts/async-broker-health.mjs",
     "ops:async-usage": "node scripts/async-usage.mjs",
     "ops:async-operator:build": "esbuild src/async-operator-cli.ts --bundle --platform=node --format=esm --outfile=.ops/async-operator.mjs",
