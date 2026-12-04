@@ -5,6 +5,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {makeNativeEndurancePlan,nativeEnduranceStep,summarizeNativeEndurance} from '../scripts/async-native-endurance.mjs';
+import {runNativeEnduranceCampaign} from '../scripts/async-native-endurance-controller.mjs';
 
 const bundle=await build({entryPoints:[fileURLToPath(new URL('../../src/core/async-queue-transport.ts',import.meta.url))],bundle:true,format:'esm',platform:'neutral',write:false});
 const {consumeAsyncBatch}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
@@ -102,5 +103,24 @@ test('lost publication response is not replayed by retrying a slot',async()=>{
   const before=await invoke('inspect'),activation=await invoke('activate',{initialDeployment:before.deployment}),state={...activation,deadline:start+32*60000};
   f.set(start+90000);f.losePush();await assert.rejects(invoke('warmup',state),/LOST_PUSH_RESPONSE/);const refs=f.refs();
   await assert.rejects(invoke('warmup',state),/WARMUP_NOT_READY/);assert.equal(f.refs(),refs);
+  await assert.rejects(invoke('reconcile',state),/RECOVERY_TOO_EARLY/);
+  await invoke('reconcile',{...state,aborted:true});
+  assert.equal(f.sqlite.prepare("SELECT count(*) AS n FROM notify_async_jobs WHERE state='pending'").get().n,0);
+  assert.equal((await invoke('disable',state)).disabled,true);
+ });
+});
+
+test('controller advances the real profile on absolute time without awaiting progress handoffs',async()=>{
+ const f=fixture();await withClock(f,async()=>{
+  const plan=makeNativeEndurancePlan(runId),invoke=(action,state,slot)=>nativeEnduranceStep({plan,action,state,slot},f.request);
+  const initial=await invoke('inspect'),activation=await invoke('activate',{initialDeployment:initial.deployment}),state={...activation,deadline:start+33*60000};
+  f.set(start+90000);const warmup=await invoke('warmup',state),latestObservation=await invoke('observe',state);
+  const j={plan,state,warmup,latestObservation},progress=[];
+  await runNativeEnduranceCampaign(j,{step:(action,slot)=>invoke(action,state,slot),usage:async()=>({totals:{}})},{now:f.now,wait:async ms=>f.set(f.now()+ms),onProgress:event=>{progress.push(event);}});
+  assert.equal(j.slots.length,24);assert.ok(j.slots.every(s=>s.startLatenessMs===0));assert.equal(j.operationTimings.filter(t=>t.action==='admit').length,24);
+  assert.equal(summarizeNativeEndurance(plan,j).status,'PROLONGED_NATIVE_ENDURANCE_PASS');
+  const other={plan,state:{...state},warmup,latestObservation};let operations=0;
+  await assert.rejects(runNativeEnduranceCampaign(other,{step:async()=>{operations++;},usage:async()=>({})},{now:()=>start+90000,wait:async()=>{},onProgress:()=>Promise.resolve()}),/ASYNC_PROGRESS_CALLBACK_FORBIDDEN/);
+  assert.equal(operations,0);
  });
 });

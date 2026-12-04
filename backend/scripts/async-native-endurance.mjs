@@ -97,7 +97,7 @@ export async function nativeEnduranceStep(input,request){
  if(action==='reconcile'){
   // Recovery never removes a tombstone or replays an ambiguous publication.
   // Only owned pending rows can expire; sending claims remain observable.
-  require(Date.now()>=Number(state.deadline),'NATIVE_RECOVERY_TOO_EARLY');
+  require(state.aborted===true||Date.now()>=Number(state.deadline),'NATIVE_RECOVERY_TOO_EARLY');
   await query("UPDATE notify_async_jobs SET state='expired',sealed_payload=NULL,publish_token=NULL,updated_at_ms=?2 WHERE "+scoped+" AND state='pending' AND payload_hash=event_id",[scope,Date.now()]);
   return {...snapshot,status:'OWNED_PENDING_RECONCILED_REOBSERVE_REQUIRED'};
  }

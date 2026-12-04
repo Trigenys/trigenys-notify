@@ -1,0 +1,267 @@
+{
+  "schemaVersion": 1,
+  "status": "ABORTED_NOT_QUALIFIED",
+  "runId": "7d27d80f379f00fd4550ea340edf9ee2",
+  "reason": "NATIVE_ARRIVAL_MISSED",
+  "plannedSlots": 24,
+  "completedSlots": 1,
+  "measuredJobs": 6,
+  "warmupJobs": 3,
+  "actualPublishedReferences": 18,
+  "slots": [
+    {
+      "observedAt": 1796382577977,
+      "deployment": {
+        "id": "16ccf487-83c6-4507-83af-521bd55e5e1a",
+        "version": "7756d3d9-7ef4-44bc-a0e9-f7da3310ac58"
+      },
+      "cost": {
+        "rowsRead": 2051,
+        "rowsWritten": 72,
+        "queries": 20
+      },
+      "status": "SLOT_PUBLISHED",
+      "slot": 0,
+      "plannedAt": 1796382573810,
+      "startedAt": 1796382574482,
+      "completedAt": 1796382587262,
+      "startLatenessMs": 672,
+      "admitted": 6,
+      "references": 12,
+      "publications": [
+        {
+          "project": "fixture",
+          "channel": "telegram",
+          "eventId": "1d4edf6b3aa0f274a2b0959136e1d35ed00b145e2effad866856f8ae961475b3",
+          "priority": "critical"
+        },
+        {
+          "project": "fixture",
+          "channel": "telegram",
+          "eventId": "51becbe3e7194053b027eb8249db2343d17c978b9505d5d85623ebda5a0210ed",
+          "priority": "transactional"
+        },
+        {
+          "project": "fixture-noisy",
+          "channel": "telegram",
+          "eventId": "d01a96a80cfc618a902be55b204ffbfcf00af44fb3dc2c747456a1c6eeec62c1",
+          "priority": "bulk"
+        },
+        {
+          "project": "fixture-quiet-a",
+          "channel": "telegram",
+          "eventId": "2fa7e2eccb6c537f4608a5a263cd5841bb95b18436ce30b92ad9b2b9ff905932",
+          "priority": "bulk"
+        },
+        {
+          "project": "fixture-noisy",
+          "channel": "telegram",
+          "eventId": "c8ca4fedd00c3d91d7abeab999f7f4023c496d45357fd5a97c4394bf56eee10c",
+          "priority": "bulk"
+        },
+        {
+          "project": "fixture-noisy",
+          "channel": "telegram",
+          "eventId": "75d2bf50afd016fb1c301dac6d6d83ec9e0979dded56cbdb3f0be7712a8963e6",
+          "priority": "bulk"
+        }
+      ],
+      "previousRowsCount": 3
+    }
+  ],
+  "lastObservation": {
+    "observedAt": 1796382667879,
+    "flag": "until:1796384275912",
+    "deployment": {
+      "id": "16ccf487-83c6-4507-83af-521bd55e5e1a",
+      "version": "7756d3d9-7ef4-44bc-a0e9-f7da3310ac58"
+    },
+    "metrics": {
+      "critical": {
+        "backlog_count": 0,
+        "backlog_bytes": 0,
+        "oldest_message_timestamp_ms": 0
+      },
+      "transactional": {
+        "backlog_count": 0,
+        "backlog_bytes": 0,
+        "oldest_message_timestamp_ms": 0
+      },
+      "bulk": {
+        "backlog_count": 0,
+        "backlog_bytes": 0,
+        "oldest_message_timestamp_ms": 0
+      }
+    },
+    "active": 0,
+    "rows": [
+      {
+        "project": "fixture",
+        "channel": "telegram",
+        "event_id": "e63b4948f477d4d3b53857bed6c2c9486a53d33338ad97a9403abc52acb60d28",
+        "priority": "critical",
+        "payload_hash": "e63b4948f477d4d3b53857bed6c2c9486a53d33338ad97a9403abc52acb60d28",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382348028,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382355516,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      },
+      {
+        "project": "fixture",
+        "channel": "telegram",
+        "event_id": "1b5eb97bcdf91192ca4814f596380aba9891298fdaa3490fc2b166aee704dce9",
+        "priority": "transactional",
+        "payload_hash": "1b5eb97bcdf91192ca4814f596380aba9891298fdaa3490fc2b166aee704dce9",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382348028,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382361315,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      },
+      {
+        "project": "fixture",
+        "channel": "telegram",
+        "event_id": "e75dbec705b45f6bca2ac0204ba8cd202257d3c1956a9545d246a6c0d26fa148",
+        "priority": "bulk",
+        "payload_hash": "e75dbec705b45f6bca2ac0204ba8cd202257d3c1956a9545d246a6c0d26fa148",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382348028,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382362494,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      },
+      {
+        "project": "fixture-noisy",
+        "channel": "telegram",
+        "event_id": "d01a96a80cfc618a902be55b204ffbfcf00af44fb3dc2c747456a1c6eeec62c1",
+        "priority": "bulk",
+        "payload_hash": "d01a96a80cfc618a902be55b204ffbfcf00af44fb3dc2c747456a1c6eeec62c1",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382574482,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382588201,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      },
+      {
+        "project": "fixture-noisy",
+        "channel": "telegram",
+        "event_id": "c8ca4fedd00c3d91d7abeab999f7f4023c496d45357fd5a97c4394bf56eee10c",
+        "priority": "bulk",
+        "payload_hash": "c8ca4fedd00c3d91d7abeab999f7f4023c496d45357fd5a97c4394bf56eee10c",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382574482,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382589604,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      },
+      {
+        "project": "fixture-noisy",
+        "channel": "telegram",
+        "event_id": "75d2bf50afd016fb1c301dac6d6d83ec9e0979dded56cbdb3f0be7712a8963e6",
+        "priority": "bulk",
+        "payload_hash": "75d2bf50afd016fb1c301dac6d6d83ec9e0979dded56cbdb3f0be7712a8963e6",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382574482,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382591987,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      },
+      {
+        "project": "fixture-quiet-a",
+        "channel": "telegram",
+        "event_id": "2fa7e2eccb6c537f4608a5a263cd5841bb95b18436ce30b92ad9b2b9ff905932",
+        "priority": "bulk",
+        "payload_hash": "2fa7e2eccb6c537f4608a5a263cd5841bb95b18436ce30b92ad9b2b9ff905932",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382574482,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382588900,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      },
+      {
+        "project": "fixture",
+        "channel": "telegram",
+        "event_id": "1d4edf6b3aa0f274a2b0959136e1d35ed00b145e2effad866856f8ae961475b3",
+        "priority": "critical",
+        "payload_hash": "1d4edf6b3aa0f274a2b0959136e1d35ed00b145e2effad866856f8ae961475b3",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382574482,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382586353,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      },
+      {
+        "project": "fixture",
+        "channel": "telegram",
+        "event_id": "51becbe3e7194053b027eb8249db2343d17c978b9505d5d85623ebda5a0210ed",
+        "priority": "transactional",
+        "payload_hash": "51becbe3e7194053b027eb8249db2343d17c978b9505d5d85623ebda5a0210ed",
+        "owned": 1,
+        "state": "accepted",
+        "attempts": 1,
+        "created_at_ms": 1796382574482,
+        "expires_at_ms": 1796384158389,
+        "updated_at_ms": 1796382586901,
+        "scrubbed": 1,
+        "publish_cleared": 1,
+        "token_cleared": 1,
+        "delivery_deadline_ms": null
+      }
+    ],
+    "cost": {
+      "rowsRead": 1256,
+      "rowsWritten": 0,
+      "queries": 2
+    },
+    "status": "OBSERVED"
+  },
+  "cleanup": {
+    "status": "DRAINED_AND_DISABLED",
+    "disabled": true,
+    "dlqUnchanged": true,
+    "observedAt": 1796382672412,
+    "active": 0
+  },
+  "correction": "Use a tested host controller with synchronous non-awaitable progress callbacks; preserve absolute timestamps and the 15-second arrival gate."
+}

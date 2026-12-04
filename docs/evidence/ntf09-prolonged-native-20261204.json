@@ -3,7 +3,7 @@
   "status": "IN_PROGRESS_NOT_QUALIFIED",
   "plan": {
     "schemaVersion": 1,
-    "runId": "7d27d80f379f00fd4550ea340edf9ee2",
+    "runId": "491c06403d21edcadb32a11930b504d6",
     "slots": [
       {
         "slot": 0,
@@ -12,37 +12,37 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "d01a96a80cfc618a902be55b204ffbfcf00af44fb3dc2c747456a1c6eeec62c1"
+            "eventId": "8bff2d19f272a993ad1aa32a47aa820813d0eef2a646db16122aa36c69349a97"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "c8ca4fedd00c3d91d7abeab999f7f4023c496d45357fd5a97c4394bf56eee10c"
+            "eventId": "2d5d40ea43c0e73891f9b4b42302b12158b2c90027b2a01fb021310da61188be"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "75d2bf50afd016fb1c301dac6d6d83ec9e0979dded56cbdb3f0be7712a8963e6"
+            "eventId": "ea780c34d23903dad05cd93c917d08174c27f2b8d284cc4d438c6830a648d36f"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "2fa7e2eccb6c537f4608a5a263cd5841bb95b18436ce30b92ad9b2b9ff905932"
+            "eventId": "2915f9f92229549bc29eec0b93aad6d21e0d9924bb4738e4709fa734d7d8daad"
           },
           {
             "project": "fixture",
             "channel": "telegram",
             "priority": "critical",
-            "eventId": "1d4edf6b3aa0f274a2b0959136e1d35ed00b145e2effad866856f8ae961475b3"
+            "eventId": "2f855560b4028e6ae954affc8cc3d1880d37eaad093db118b3e43040ee3d2c5f"
           },
           {
             "project": "fixture",
             "channel": "telegram",
             "priority": "transactional",
-            "eventId": "51becbe3e7194053b027eb8249db2343d17c978b9505d5d85623ebda5a0210ed"
+            "eventId": "cd832066a7589cfc4f9b846e66097f3fbb84f56a43ac465620a2c85e26ee871b"
           }
         ]
       },
@@ -53,25 +53,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "dd669c6a497eb0b695cdd734e096373f2bc266040d1d79e445d47a2a3d848035"
+            "eventId": "a1582a483c6147c74b815893b8c622fcfe1da23d0a4fee9f9fc8b8685cbff60b"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "b6e87b1c03892fc02ae807d5bd301dee1f6be5a7e9f3f07b24a0eb03bccb7d97"
+            "eventId": "92e3e83b8d0137296bff3b846279c2cb464326a0150d44c507adec18a9e726b4"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "31ea1af7d8bd54d3bbea17eef3e0fb077fc56b9f752403d925b494ef5dc42321"
+            "eventId": "f057716ed249cdb43a4084225d82d7131b1f1400d3597cb86f8b40b0f4385018"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "e25e51e685dc27942c473b5b7d61c6df60f5906c8f849e70a87aa668192e89af"
+            "eventId": "94c6a23e41e41b0ec499c8ccfb5619477ff1b40841d49ec64bbe0ff0dfa04c9a"
           }
         ]
       },
@@ -82,25 +82,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "e873f7b5b168b8467836e194349e87d532f9b85254b6e50861dfa03c3312650d"
+            "eventId": "a84f615b6e32b534a909d3c7c43919bfc83729630faabb60f448735d80f59d1a"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "5009b427a4935a304955c5a9682c405e086ea6d6f3968ec9e720d09252c6a77c"
+            "eventId": "719f5642363bdd1cf6aa529f845b357c208ef0417c3f74fb0dd4e3a0d1b95a46"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "c796c4b311a5b56b48ac412d81ae907115671dc04308999bb1056add8d51c48f"
+            "eventId": "60f94d4c01116f12d3c510c2d5901bfff7a5a3ba6afc7526b978ea347b9a2a1f"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "cffdeeb419e266921f041df50957f6b9decd3052d2b950b87e21dbec3bd81a08"
+            "eventId": "89f97254021fa5a45fe6366aade4aeb563ab62e04b3ade5601cffb4cb81bfc31"
           }
         ]
       },
@@ -111,25 +111,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "a6b34672673617d03d3bafce521d7801d0c23d50f852f7812ca4f5fca59f36dc"
+            "eventId": "cf1dd14ef644d1fd654ccf753a656100b19dedba11d847ac8be8d472a44b655e"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "43a45d3a13654dcbfc42e6209cb75dab3c9c80120b05747178cd6cbd314913fb"
+            "eventId": "61abaa440e1bd6834b63d64fdb6663bc0ee1f28ba20fa6bc935a25922e71acde"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "300538406629af07b92d666714c59a83fc61718d4cd8e6dc17bb10f8b6fbe8a6"
+            "eventId": "fa701b58782e779768d25e304b0f905db831fd9681121579c6e8c34907775295"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "641dc816b102c010380f43d0aaa0aa2fe3d55a0400125ebb83e900cb52445c71"
+            "eventId": "d66415671efbdbbf6186931b9030fdbd26931eb9ff246f2fbe7c1be89d4b2507"
           }
         ]
       },
@@ -140,25 +140,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "e5b0946d3b46576aa4bcdc65044dfe1b8de6e99015eae6d5ccf3e0c2e5e76bdf"
+            "eventId": "375658b5689e498b79722cdde3fa7e6f12bc60db8051db652e76e53d92c60c8f"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "cf1a40cb67878eada050924f6bbe0b775e4a43eb5bafbbe4b600cdb8e1bdf385"
+            "eventId": "a9af807deffa84243c5f6fc8860228a378c198a3cd4c8b59d0567ba67665d071"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "c8ef1ae900812b8b513deb1e564248f9b7633727b25afa2ae8d23f8c1a914c09"
+            "eventId": "77b16823d59086b7f43976a1546e4e530ad32ff29606c044ba8cbd0c6f394cd9"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "f03ca21c6a882c4bf3b0c51e3c13c968f0c8d316a94d3874624df26e8320cf9b"
+            "eventId": "8ea51fb8cc693bfd0c849b87bb81fa76505084ab4d4c4e39c081dff5d39665ce"
           }
         ]
       },
@@ -169,25 +169,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "b562dd8daf61322094618929a0f4b390837059e0186b78ad3790df784cae1395"
+            "eventId": "cad371360befdf126f8b5074a13d87ff647ddd777818306a75b9d67fd63d7210"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "e54d91e3a5336801140fc23f189ee4fcd11876dfed880c4ef61a7d6d36603317"
+            "eventId": "c7046a4572c9a437c0f168263f7d0128cd9e5a4a281ad25c48645f4f08c32e73"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "91a8c8744c6ca2e42cd7b543d140bc428372e5dd2bda95e7a7eae623f4d88ec0"
+            "eventId": "5b0920e8a16a2ac0f2510cd1bb42dbdaaa988167dcb44eb1bfff3e8b7bcedb0c"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "c0e3085df10b74dbda07deb271f93a70b07e7ceb5266c3d4a6af2fb54b852016"
+            "eventId": "c1b4ebf7d67a55c20f4f2005d7557b5295ab1fde12f9adeda7a21d77c03094d3"
           }
         ]
       },
@@ -198,37 +198,37 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "63f07f6671e6614ebda2f3d6a53803795f1a497cf3de8eacccfb875b9bdff02a"
+            "eventId": "13566e14cd9e78b08e335f8fbddbb1cf0db9a361c58aa294e29a599b94b30e77"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "82835fa674f68b48661d0ba1578e6504c7fb1f8206dc9f714508fedd35b0bc48"
+            "eventId": "e826101e203cf76050c630205d9868ea4cd08c1ff045b10584214ce100f5fe8d"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "10a3f244278f3c7161e499887bf925d86815c6742a28f22574268cf431537551"
+            "eventId": "1ceee1cc4a3d379f60a31e32d82311d1734394aeffa26e14867fbc6c7454d106"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "1059e25ea7fa2e7e544aee9685248e9a1dd3c8b4fed09026a55956fb1872e042"
+            "eventId": "7bc9db891112b4749adaaca713c15e4e6f89042232648427566ae61369efd689"
           },
           {
             "project": "fixture",
             "channel": "telegram",
             "priority": "critical",
-            "eventId": "a5269f6396f475ae576604db22f2031c305608083dc49a99cc7e9337e8238dcc"
+            "eventId": "2300373c33b863e522ad7db9b4ca2058cc33baf97ccbab57e582f0cd7d05f1aa"
           },
           {
             "project": "fixture",
             "channel": "telegram",
             "priority": "transactional",
-            "eventId": "610800696f43f79348fe6e4228c2407e857a5cba8beddfb7a6f01b0eb89bd997"
+            "eventId": "52852f0f6932193785aa8dc549beb0f77ea8d9baee7bc9a120aa023c52d461f6"
           }
         ]
       },
@@ -239,25 +239,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "e7c75edb20938a1fbd0c089925b625d8d726c4825be1d8f610c6e5134d65b622"
+            "eventId": "45beba1e780976e7da5ed09a5c9e8e977aa9ce7bfaa0b7333452ba6b81b11d41"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "0f7972f0a4f1a9283e7fde86df3c0def9cb707ccb4be15857738a56c78fdec43"
+            "eventId": "e73e20326285a5d199c58f571e7833a578380cd2114a0abaa812f2c4577f016b"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "2d88004223ba22f227d3866a7b483fc8761272327f9b97c7c9b3940dac8aa54c"
+            "eventId": "32b62b6c98b742fa879d9b6807573f6397928bb195eb96230d40c6d05fde937b"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "1aa7a353dba2f511d3b5914956fcb49360b91e40281bca0ca093d515296b1dfc"
+            "eventId": "a25cc33670c4bd5cda80b41a6ecadecddfd2bad6c017a86a7901e1c2ae912e90"
           }
         ]
       },
@@ -268,25 +268,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "f7d219252680424b2b9c364ce5009346a05729fb12cc8362b1c34ba910e3a468"
+            "eventId": "01f53974151ed919709509f87d4996ad304803460e621ad03c02977927c12d47"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "7a654a95a9b70fae6860c9f431c6fefbe46c907ce92bbbf62930288a1286b86c"
+            "eventId": "f44eed103c79798ce0140380cfb1416f44b3fd2162d9c7916ecacb4286c93378"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "6a86b17d69feee5429df164f8492aef99698fe48445fb2819e74a00de6402b6c"
+            "eventId": "b14171c2486f860112c5fc66dee0ae8911d3a5538edc6533f94c8410fddf55ea"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "b9e73eaeaa8f72525bb356c4a757156c2fccca0bcf7e9356756b90994d6bb4f6"
+            "eventId": "bed0747ee6c2aa76d7e5a5beca5bf4f80cfae3f47110b157cb6048e5913854c1"
           }
         ]
       },
@@ -297,25 +297,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "78816009cbe4301171b193b0eacff0b5480c43e38c8c6d8b96fd035a79980ac2"
+            "eventId": "90797bea8d22e7d0254a83d846d6fcac15b78d815dd57914075e99ee4ff9cd7b"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "7383e2931deba8cb7b1c65bd04fa8d294b0047926c3a966df853187a5cfd9ce6"
+            "eventId": "d24358190b50942dc45c8756de7f78452f06577aac9522d1b387482705b9debc"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "4179f2763015d6916c13814cf45bd0df190fd1d460aceb56dc3a63843e9ca0a5"
+            "eventId": "0cf928ccc2450e5e7a776470d7eddf70fb98e46fd4a6a3465726e85c4969584f"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "66e3c3a92e8d590444393fb66c0f6ae9672b39786159ef74dd5e48195557b1fe"
+            "eventId": "d443301d19e7129d9927e5412fa08be7172936b3ca838606b2974fc7fd84eb55"
           }
         ]
       },
@@ -326,25 +326,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "d0718999b9603cc80517a82ff84ce1d46d99d816156db72b40ea2b51e176432b"
+            "eventId": "ab98dcb5f38ffbb2ff8942ff386e4622c08effcadd3987fac40e74dada53b060"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "60d5e44d9df8987bc29c33bde6a773eb7a466dc41707609bff1776581be53c25"
+            "eventId": "13673f3e4db6eeca635ee1f87582a25d66060f0b6bef28928e0e2dc8d4914dd6"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "4f32f2732fedb65907d432cc4f23af40d8eb6541bcd09c8f56e729e5dde39270"
+            "eventId": "ef86f297d4eb3a1daec6f57ed0af1edf4e4c985a70a196a1340c1cc2695a6cc5"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "363223e80d887015a71bde9a1fa4cbd2e7bc5d988071ee62467342aae122d2c7"
+            "eventId": "fe3da022eeabf54c162da9588ba6ad3b9e3dbc23cdfab65b1dca3a14b665927b"
           }
         ]
       },
@@ -355,25 +355,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "c1eec376311fc93a3c2115a0b0b08ac7cd2c6e265ef9925d4e042235d3a42f6f"
+            "eventId": "f75f7bc503a22b017181b80957d8246feb70761232f7e45fe0af4876a9f40137"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "495af47520f6e0af93823902b0d02daf7d9d0aa73f67677832ae77d7c9ba59c4"
+            "eventId": "4bcb0fd2423e508091d4ea24e24916d007478c27e39ccbce8855597b47892523"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "9a306179bc7f554a856315791602dbd058ceec8cb33e9c60d00b9adbc1da2caa"
+            "eventId": "81b1cf1d321f74ce9fea7a19d3b766e1be1ad936ac1355566445dd6549cb975e"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "e1c70df9c3f351a4a3b9b80493a15ec2e82b301fa57bd127769b5239ff9a4b08"
+            "eventId": "93e94f3465c8b18761cdf5409ca56fd645b66a202fd40c6aa6940c10b6221981"
           }
         ]
       },
@@ -384,37 +384,37 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "4a06b511c81617b77bedaea2e5cab83e3705002515f82dbd3209f2259617c5aa"
+            "eventId": "8a6e94f2e0fc1b628744c588397a4b9530a1acd11e2783f5f6dbc7e90117c33c"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "d9bba1fb6e95a43decff7788bbd9ce1fa191f698011cf82e9f2f6ce977337c97"
+            "eventId": "8383bb7b35dc4d34b8c24aa7b756b3aca5d28921a0051636af8a5e5b6f2bed5f"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "71c48d8a0ec072decccce24f6540ec060071c3dea3af82ee5371e5a03ce7b196"
+            "eventId": "fe639a04dea76454bbfb2c4c9fdec1d083576e5e5a89b8b46b315a90574b2824"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "62d22f535d5f5b4824b6ecf0474cf9647d642bee27d70d8e1b48090a0aa7d3ae"
+            "eventId": "1505c0d2412972657e4fcd5e520b50297dcf32b1f5940607b56c9ca08fcbc8a1"
           },
           {
             "project": "fixture",
             "channel": "telegram",
             "priority": "critical",
-            "eventId": "d0009eb996018eff96f96a0291af3ae60d2d8c78cddbdcb25a6c502e4601b03e"
+            "eventId": "651562eb6e4264f6844da7e009f09df4cdac5334dbc239676649527392635df5"
           },
           {
             "project": "fixture",
             "channel": "telegram",
             "priority": "transactional",
-            "eventId": "269bcf440281abedfb2d32c5cef9a71c2caff7d6014ea556cba2751dfb67bd12"
+            "eventId": "384947e2e22891146415f68ae42a19981e6674d4ef249a0b39e4dab874d92058"
           }
         ]
       },
@@ -425,25 +425,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "88b3bf4521bd108a9166a5206a466514d954ed1805398c18e07e57978770f19a"
+            "eventId": "96ac00314a3f1f32ffd190c62219538f05f2fdf6771e34db72759c30e68d33dd"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "2ee2175570c8ecbf360782bfca1f0ad782d1ebfde384823b333b8755956f23d0"
+            "eventId": "5892121090fbda43c777f9c20edadeb67bf80749b66cc652691a76534b8985a8"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "006263eb98afffca3ba87aa499136727e10bb053763574a5dd3b6f7fbd7dd357"
+            "eventId": "f2025d72a45fa43ef24ed326c63454e8c54892cb66cd2e5908dcc71e683a9baf"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "5b9883b6e1cf2257f3dbdbc1b5a05ec9d95d991bd132abe3fae0828d1c7145b8"
+            "eventId": "3b45fec0165300fb3567f25265c3ae8c3795ce37b4adfa94deab109db7b9433b"
           }
         ]
       },
@@ -454,25 +454,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "828f8d98a2818414fd6f871929c7afd5091f5bc6334e6b17ed4e7bbd1c47a682"
+            "eventId": "fec70a39ec535f76d6bc1e6520dd27beb733fbd7c03fce5a25f97dc688e350bc"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "944bf0a45d55fad08f98186377e9ec222ae2af9a4d72d14f097619fbe52993b8"
+            "eventId": "94404a80acc484b226cd982e2783ff221617b790ee37e71d2d6aa804c0c9c33f"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "f7a7207aa12b644ed3723d195ce0ac432a03816a53163cb0627753c54658ca5d"
+            "eventId": "05a812b0168c15e83faffe3a1207d697a6e6b2d85b8c57688c8406c5805316db"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "eb16cd13a4c4de08d4481bdcbda205eb3a3139a1a63e66e0ad84c4c6a3e056e5"
+            "eventId": "1df354ab9480e38f91b33a5f935fc30d4f6a909ec6349df0d685f6995f89850e"
           }
         ]
       },
@@ -483,25 +483,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "9e0c162b6059df1d4ed06cab66bb5363014c09f36122dd76c3ff0adc83ee7c13"
+            "eventId": "325fd79ef155a3f60f194e2238095ca6b3157146f656940b115b28cec7c5ca8a"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "45f09b694a5c4fa929743c666baff32130e834ab349e827d692fb43655574e15"
+            "eventId": "3fb00048e34b4990035e8ed0e6d5122853120e8dbd2b58aff613c78ec6a353a1"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "40e538aee186716a10a716b2395a2418877214162897a95e861bff2e6ee62a63"
+            "eventId": "158e5ae19f00203d91a0026687020b78cc0357f4dfd1ba3d069972201fbf6324"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "2e2f0f11a65861d14c6cbfd6b3ffcab3aa7410833fa1c3cc6c7f1c0461649dfd"
+            "eventId": "83006f00662e0f36d116bd399adf0d3e58639750985096c75489996c4ad368ea"
           }
         ]
       },
@@ -512,25 +512,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "be868a06e8aead1850768754301f39735433d09522573bc74c22795f2daa0386"
+            "eventId": "d8bd28d60e5e1430e49aa91e87e2d9865a455a9d5dc8d736925696344e62442c"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "d3d4da8d5729c9002a709ce87875600bf79979cf07ced07943d3d95927f7d7f5"
+            "eventId": "1df0862b7c6deacc79a74cf17f3ba4fd06369dbb2686802a6cdc780e88e581a9"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "4be26679a5b480811ed6ae23795ea8cf2de7ffbd0399b4a250fbd63848d877fb"
+            "eventId": "962eb55efa3550bfc7e6cfcd11e752154822196cffcf30081a6cc9221814eaed"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "0251f90318a23b6f509e14830d32df2062d05f8fffc8bbdb521691ef6db3d9dd"
+            "eventId": "461876b89c7351d73e0d26768d204faaef47114d95a940728b3a1c7113c5a189"
           }
         ]
       },
@@ -541,25 +541,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "2ecb0ac82e691560a42274206a0035f23a072fe1e04cfcdadbcdeb9c4a2eb6b8"
+            "eventId": "54c598cdba60f2b05362328a4913bed315f4d46f5b91b173e7277fb7e8ad1d2d"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "bf3f5209271001a1e320ad778016754980d3562eb33b47f10d64c5fa8b303785"
+            "eventId": "992b552edb335ce3752f93a01cf0401434cd486e67c071e170bead8367608f0d"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "2fe96b2043cf08ab58004690fcf6f0d4e76de8668a7a0932a4df3fec8615f7fe"
+            "eventId": "bf05595ebcd9b5c9c666eb4f25a663e1921f90c5ad184ad3cf9d02aef496095b"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "3099df20a105851f83dc883a19b7e1079366819b5e775ba5dc077dd786cdbb8a"
+            "eventId": "5d046de4aa8dfbb9d8777f2db8369f5f12b0f3544949c4b8d29a816cc16f312e"
           }
         ]
       },
@@ -570,37 +570,37 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "6121370ffb6917e2f986148d6726fb788dc130334b8e2e7786e2eec3a3eafeb3"
+            "eventId": "4cf77994c0d6074cd4e6d16169c4e5d4a1a5f16ca3ba9cc9d6db7f013b54f2f8"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "2261108880acaa2a10631db48cec6058f680af4927bfa1e2db6191b9e91b00a8"
+            "eventId": "26a2bdff7d4daeb149078b0eebf642066c7b2c3cfdff9a4cc79653c2198a1039"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "de61954d7da5ba39c6b545fa1e3324b4d3f02039857a5e8406a118aa856cc785"
+            "eventId": "82d3d6498bb61e680cbcda2a1487f3ee46753ac512fcfc0d7f40441769091771"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "3eefe5d54b2dd56d9bddd393078a9f4fed64b9a3cadaf8652ca2d77864da546f"
+            "eventId": "04cd21de1ba65e1b8a6e17f7df2f35f5dfd8f4c7db4c9d2e91800811598fcc2e"
           },
           {
             "project": "fixture",
             "channel": "telegram",
             "priority": "critical",
-            "eventId": "277be6804cffd3d293ff346edac3e35e80f7e92faf3c39450302aa33b4dd027a"
+            "eventId": "e4ce82bc287ebd57ebdd11209d471c7d43341540d636141639c6221906c87795"
           },
           {
             "project": "fixture",
             "channel": "telegram",
             "priority": "transactional",
-            "eventId": "8259cbfa4b2e786ed03aa92b1aa6ac880e653898824b3e5ea0a282c69822a8df"
+            "eventId": "27f783a6adbf5eb6a91f784b5ad255137c3fc9a3fd9dcc33019d933d8aa0e4b5"
           }
         ]
       },
@@ -611,25 +611,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "5c49117f011efea4a4ea300dcabf68d3803fb64381a262f71a39e2157a995f9d"
+            "eventId": "ccd280fbf0cd0273f75d84705a81facc7bbcabd3f8f8f181bd872c8ce879e298"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "6eb4465c934041a5f1c5028b8e83ec5718dc559b29f551898cb1b0d50b65fa64"
+            "eventId": "547d4648bd400d7f86c293d7c7916600d7fca697a03911e190a84f0035196c97"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "14e0eaf422ae5e76f41fedf8ce16024ebef96e5fb2092304bac5e342b8e6bedf"
+            "eventId": "2808c147803d84b3e5dc8465e29424c260f618805a43771440c6b93bce2c11e8"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "61d4bf695992b31d4c0be81ce6cbd62611a4c0b1b7f428bde5f93ce829e92d04"
+            "eventId": "6d7767728de1ee938a845b7707c889442f99d37dc36ceda3b9af877ad12cc1ad"
           }
         ]
       },
@@ -640,25 +640,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "ea7ab4fe3cf01253cbc49d5a12f73ee3e5af6e4b88480cc0a70131a2c86bfb44"
+            "eventId": "24ff53d4018815d11b9d55641510b6b8c09e20eac05096ee8772a630c33b1fda"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "daed7bb55671f20b8988eac36455f6fc501efc2d62a794480f32998128199079"
+            "eventId": "3a492b16fb86bee0500665501668ad236b55c515b09bb841f215ce4c961b1fd2"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "9664ca5e265d75f279edb75531d7d05d472aa47e285a81934e7ed824447d6055"
+            "eventId": "db5d3baf8ce1307a5832b8c887238ef5db6720ca02185746bb487bf6e51b63c4"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "18272e651f33eb92e59eb96a9cd034a3486ecd85b4ea1f8d4c99a99c5fb8abb5"
+            "eventId": "ba4b0bf37bcd9bd8133781e9b8d7c27eded2439d7fce78c603d0cbbcd1b45479"
           }
         ]
       },
@@ -669,25 +669,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "7851c04e5bee8a17e560f9b0b611f40de5995dff83c71bd878fda8e00910072b"
+            "eventId": "a4a84369c270fe89e919437f7c16784e4076aed58c2a13e45c9bd08f667305bf"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "f81026a10b38d84a1a2df40005f16cadcd65d4c500ed90dd05d364990864e88a"
+            "eventId": "28b9e402b5b1b15ce1ed936ab32753cb8876027be84e6b5d4fb3fcd0c337962b"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "a3fb19aec00952140bd8ee57c86ff0e7579b34dc38cf2a9ab5a6ef6e704d683d"
+            "eventId": "d9afc99208fa149727cebd9fb64aeffc7caa455a807a904c89d8c3db059ed659"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "4db9b3802ebeedec7438e1fdc836ed97c6054fff456f91e5813663cf17fccc13"
+            "eventId": "a7d844a9f833acf9014e6f6b451485dc28350c76712f55597202eab9a9f408ad"
           }
         ]
       },
@@ -698,25 +698,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "15e71a008c5872652ff57653a0191b6252347cb5bf41488f979dc8497db263d5"
+            "eventId": "313869492e61aa2aae37b6fe66fecfc02ba137f3f6f72b2ced44b14df65eb5f0"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "2f85dfcc7127c1d096893d5d0065f0e4611ae9cce0dbfc96613666148e4a4f82"
+            "eventId": "43af94a2eda45268e055a71c7cb94c04fc5a23bfacf045756f78bdd2136744d7"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "0d92ea1078db688c3ef282509e9848693e30efb6a7214c2b72eb730ef61847d4"
+            "eventId": "a0c8ca47c9131345c34510eed2749af068c9a41612a813285d391618edc99f8c"
           },
           {
             "project": "fixture-quiet-a",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "17969712f5287b0e05ecb972d6b87cfc8ac874aa8299b8291e7ba1b12842ec0f"
+            "eventId": "2c45bf6b38f61931f639a89ebee276c0ea15c114482e921a1753a52fa9031f97"
           }
         ]
       },
@@ -727,25 +727,25 @@
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "0968607911207222ad72d4ed14294096ba41dada472afbaecfa4cf6a6134f1c6"
+            "eventId": "fea75fbf02027e430f9864482c0d51e6887fe9b83117ec724586a3cd19a015b9"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "345f86ed749e41638d6c6d36522a55c32ffac545148e15697d29ce07e36aea1d"
+            "eventId": "0cee33eed558201e351ac059b6806395e208e3ba1b60d6688a1bdf96f59569b3"
           },
           {
             "project": "fixture-noisy",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "88f71d822de7d1980384e8efe5b70542cbd4e6092ca55ec35c82cd1885ab877d"
+            "eventId": "493d2955619f7101a3ed58d823a13682c5839f1d3ca074616c1a803f91191c41"
           },
           {
             "project": "fixture-quiet-b",
             "channel": "telegram",
             "priority": "bulk",
-            "eventId": "8759c38d5d31aadc265d28c952f9fbce88a7a2815e324860ecca99426166233f"
+            "eventId": "6acf1428a39ee802b9d980b741f829d455bd6288a87f4cf4fe56df1d0431c293"
           }
         ]
       }
@@ -755,19 +755,19 @@
         "project": "fixture",
         "channel": "telegram",
         "priority": "critical",
-        "eventId": "e63b4948f477d4d3b53857bed6c2c9486a53d33338ad97a9403abc52acb60d28"
+        "eventId": "7d9b2410a5e09187633823bc56098d4a97dbe7f085bbdc269d67b8982774b6c1"
       },
       {
         "project": "fixture",
         "channel": "telegram",
         "priority": "transactional",
-        "eventId": "1b5eb97bcdf91192ca4814f596380aba9891298fdaa3490fc2b166aee704dce9"
+        "eventId": "ebc6f31da452ed98c404f11d96628f87b57a018f97ff411a1a6ec41ddc7c586c"
       },
       {
         "project": "fixture",
         "channel": "telegram",
         "priority": "bulk",
-        "eventId": "e75dbec705b45f6bca2ac0204ba8cd202257d3c1956a9545d246a6c0d26fa148"
+        "eventId": "aa582eb98903903156ecaa80049d7f3521ad67c855af678f34ae3a025f5b564f"
       }
     ],
     "intervalMs": 60000,
@@ -786,69 +786,17 @@
     }
   },
   "activation": {
-    "activatedAt": 1796382178389,
-    "lease": "until:1796384275912",
+    "activatedAt": 1796382954742,
+    "lease": "until:1796385052074",
     "deployment": {
-      "id": "16ccf487-83c6-4507-83af-521bd55e5e1a",
-      "version": "7756d3d9-7ef4-44bc-a0e9-f7da3310ac58"
+      "id": "05db85d4-bdba-4d7e-b434-fab5e6c45a9a",
+      "version": "df5a650c-0648-442a-b945-14d681874699"
     }
   },
-  "usageBefore": {
-    "queues": {
-      "data": {
-        "viewer": {
-          "accounts": [
-            {
-              "queueMessageOperationsAdaptiveGroups": [
-                {
-                  "sum": {
-                    "billableOperations": 22
-                  }
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "errors": null
-    },
-    "d1": {
-      "data": {
-        "viewer": {
-          "accounts": [
-            {
-              "d1AnalyticsAdaptiveGroups": [
-                {
-                  "sum": {
-                    "rowsRead": 11306,
-                    "rowsWritten": 1473
-                  }
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "errors": null
-    },
-    "worker": {
-      "data": {
-        "viewer": {
-          "accounts": [
-            {
-              "workersInvocationsAdaptive": [
-                {
-                  "sum": {
-                    "requests": 3529
-                  }
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "errors": null
-    }
+  "abortedAttempt": {
+    "runId": "7d27d80f379f00fd4550ea340edf9ee2",
+    "reason": "NATIVE_ARRIVAL_MISSED",
+    "cleaned": true
   },
   "acceptance": {
     "exactSlots": 24,
