@@ -103,3 +103,10 @@ Before risky work that resembles a known incident, search this file first.
 - Impact: a remote warmup stopped on unknown native age, and initial cleanup could not finish because it reused the strict age gate. Subsequent readback proved drain and disabled staging; no new DLQ or real sends.
 - Cause: coupled qualification and cleanup telemetry predicates; exact remote failing raw response unavailable. Request-start timestamps can also misclassify newly published messages as future-dated.
 - Prevention: response-time observations, bounded read-only age resampling with explicit gap logs and persistent failure, strict counter/DLQ gates, count-only cleanup with verified zero backlog. Do not classify partial warmup as endurance success.
+
+## 2026-12-04 — A successful settings update is not per-lane runtime readiness
+
+- Context: the bounded native staging phase probe activated the existing synthetic worker through its authenticated Cloudflare settings API. Its Critical consumer used the new active version, while a Bulk invocation still used the preceding disabled version.
+- Observed cause for this run: the old-version Bulk invocation logged `notify.async_staging_inactive`, reason `disabled`, batch size four and retry delay 60 seconds. A later invocation on the active version accepted the pending job once and reconciled the synthetic expired lease. This explains the observed activation delay in this run; it does not attribute the historical 107341ms outlier.
+- Resolution: use the existing native control plane for this finite staging operation, record the version created by activation, observe the actual per-lane runtime before measured traffic, and separate propagation/retry time from active consumer phase timings. No generic remote-code endpoint or credential replacement is required for this operation.
+- Prevention: keep cold activation evidence separate from warmed load evidence; retain failed cold objectives. Check both the durable ledger and broker drain before disabling the exact owned activation lease. Preserve historical DLQs and current deployment identity. See [the protocol and evidence](../async-native-staging-execution.md).

@@ -1,0 +1,329 @@
+{
+  "schemaVersion": 1,
+  "runId": "ntf09-native-control-20261204-0953",
+  "status": "BOUNDED_HOSTED_PHASE_PROBE_PASS",
+  "scope": {
+    "worker": "trigenys-notify-async-staging",
+    "database": "6b9f0fb8-84fd-4d6f-b7fe-0a1b264b54ad",
+    "project": "fixture",
+    "channel": "telegram",
+    "fixtures": 3,
+    "references": 6,
+    "maximumWindowMs": 180000,
+    "providerCalls": 0,
+    "publicUrls": false,
+    "schedules": 0
+  },
+  "initialDeployment": "822b525d-c3d9-42a7-8952-c655b139f913",
+  "initialVersion": "e5d271ff-7cc3-49e2-b9c6-b2d0a6a028cf",
+  "activation": {
+    "startedAt": 1796378024087,
+    "expiresAt": 1796378144087,
+    "lease": "until:1796378204087",
+    "deployment": "a9ecbfec-5e61-477a-9e1f-4f2ef894b21f",
+    "version": "7097e576-667b-4e18-9615-24f8e87caf52"
+  },
+  "fixtureIds": [
+    "2026120409530000000000000000000000000000000000000000000000000001",
+    "2026120409530000000000000000000000000000000000000000000000000002",
+    "2026120409530000000000000000000000000000000000000000000000000003"
+  ],
+  "terminalRows": [
+    {
+      "event_id": "2026120409530000000000000000000000000000000000000000000000000001",
+      "priority": "bulk",
+      "state": "uncertain",
+      "attempts": 1,
+      "created_at_ms": 1796377904087,
+      "updated_at_ms": 1796378096256,
+      "scrubbed": 1,
+      "token_cleared": 1,
+      "publish_cleared": 1,
+      "delivery_deadline_ms": null
+    },
+    {
+      "event_id": "2026120409530000000000000000000000000000000000000000000000000002",
+      "priority": "bulk",
+      "state": "accepted",
+      "attempts": 1,
+      "created_at_ms": 1796378024087,
+      "updated_at_ms": 1796378096613,
+      "scrubbed": 1,
+      "token_cleared": 1,
+      "publish_cleared": 1,
+      "delivery_deadline_ms": null
+    },
+    {
+      "event_id": "2026120409530000000000000000000000000000000000000000000000000003",
+      "priority": "critical",
+      "state": "accepted",
+      "attempts": 1,
+      "created_at_ms": 1796378024087,
+      "updated_at_ms": 1796378033251,
+      "scrubbed": 1,
+      "token_cleared": 1,
+      "publish_cleared": 1,
+      "delivery_deadline_ms": null
+    }
+  ],
+  "configurationPropagation": {
+    "observedAt": 1796378033905,
+    "invocationVersion": "e5d271ff-7cc3-49e2-b9c6-b2d0a6a028cf",
+    "reason": "disabled",
+    "batchSize": 4,
+    "retryDelaySeconds": 60,
+    "scope": "THIS_RUN_ONLY",
+    "historicalOutlierCauseEstablished": false
+  },
+  "reader": {
+    "window": {
+      "from": 1796378019000,
+      "to": 1796378185613
+    },
+    "version": "7097e576-667b-4e18-9615-24f8e87caf52",
+    "coverage": "VISIBLE_SAMPLE_ONLY",
+    "sampling": {
+      "unit": 0,
+      "sampled": 0,
+      "unknown": 4,
+      "invalid": 0
+    },
+    "counts": {
+      "correlated": 2,
+      "incomplete": 0,
+      "conflicting": 0,
+      "invalid": 0
+    },
+    "outOfScope": 0,
+    "invalidEvents": 0,
+    "invocations": [
+      {
+        "timestamp": 1796378033738,
+        "wallMs": 664,
+        "cpuMs": 4,
+        "outcome": "ok",
+        "acked": 2,
+        "retried": 0,
+        "claimed": 1,
+        "uncertain": 0,
+        "staleReconciled": 0,
+        "contended": 0,
+        "timing": {
+          "status": "observed",
+          "phases": {
+            "claim": {
+              "calls": 2,
+              "samples": 2,
+              "invalidSamples": 0,
+              "totalMs": 329,
+              "maxMs": 170
+            },
+            "rearm": {
+              "calls": 1,
+              "samples": 1,
+              "invalidSamples": 0,
+              "totalMs": 158,
+              "maxMs": 158
+            },
+            "reconcile": {
+              "calls": 0,
+              "samples": 0,
+              "invalidSamples": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "execute": {
+              "calls": 1,
+              "samples": 1,
+              "invalidSamples": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "finish": {
+              "calls": 1,
+              "samples": 1,
+              "invalidSamples": 0,
+              "totalMs": 170,
+              "maxMs": 170
+            }
+          },
+          "totalMeasuredMs": 657,
+          "samples": 5,
+          "invalidSamples": 0
+        },
+        "counterSchema": "CURRENT",
+        "interpretation": "ELAPSED_PHASE_OBSERVATIONS_NOT_ROOT_CAUSE"
+      },
+      {
+        "timestamp": 1796378097120,
+        "wallMs": 1877,
+        "cpuMs": 9,
+        "outcome": "ok",
+        "acked": 4,
+        "retried": 0,
+        "claimed": 1,
+        "uncertain": 0,
+        "staleReconciled": 1,
+        "contended": 0,
+        "timing": {
+          "status": "observed",
+          "phases": {
+            "claim": {
+              "calls": 5,
+              "samples": 5,
+              "invalidSamples": 0,
+              "totalMs": 817,
+              "maxMs": 178
+            },
+            "rearm": {
+              "calls": 4,
+              "samples": 4,
+              "invalidSamples": 0,
+              "totalMs": 686,
+              "maxMs": 197
+            },
+            "reconcile": {
+              "calls": 1,
+              "samples": 1,
+              "invalidSamples": 0,
+              "totalMs": 179,
+              "maxMs": 179
+            },
+            "execute": {
+              "calls": 1,
+              "samples": 1,
+              "invalidSamples": 0,
+              "totalMs": 0,
+              "maxMs": 0
+            },
+            "finish": {
+              "calls": 1,
+              "samples": 1,
+              "invalidSamples": 0,
+              "totalMs": 183,
+              "maxMs": 183
+            }
+          },
+          "totalMeasuredMs": 1865,
+          "samples": 12,
+          "invalidSamples": 0
+        },
+        "counterSchema": "CURRENT",
+        "interpretation": "ELAPSED_PHASE_OBSERVATIONS_NOT_ROOT_CAUSE"
+      }
+    ],
+    "retrievedAt": 1796378185614,
+    "retrieval": {
+      "native": {
+        "pages": 2,
+        "events": 2,
+        "status": "VISIBLE_RESULTS_EXHAUSTED"
+      },
+      "batch": {
+        "pages": 2,
+        "events": 2,
+        "status": "VISIBLE_RESULTS_EXHAUSTED"
+      },
+      "status": "VISIBLE_RESULTS_EXHAUSTED"
+    },
+    "visibleEvidence": {
+      "scope": "VISIBLE_SAMPLE_ONLY",
+      "status": "LIMITED_VISIBLE_EVIDENCE",
+      "timing": {
+        "not_instrumented": 0,
+        "invalid_timing": 0,
+        "invalid_samples": 0,
+        "no_samples": 0,
+        "inconsistent_wall": 0,
+        "observed": 2
+      },
+      "phaseCoverage": {
+        "claim": {
+          "observedInvocations": 2,
+          "zeroDurationInvocations": 0
+        },
+        "rearm": {
+          "observedInvocations": 2,
+          "zeroDurationInvocations": 0
+        },
+        "reconcile": {
+          "observedInvocations": 1,
+          "zeroDurationInvocations": 0
+        },
+        "execute": {
+          "observedInvocations": 2,
+          "zeroDurationInvocations": 2
+        },
+        "finish": {
+          "observedInvocations": 2,
+          "zeroDurationInvocations": 0
+        }
+      },
+      "nonOk": 0,
+      "limitations": [
+        "SAMPLING_UNCERTAINTY"
+      ],
+      "campaignQualification": "NOT_ESTABLISHED_BY_TELEMETRY"
+    }
+  },
+  "validPhaseSamples": 17,
+  "cleanup": {
+    "status": "DRAINED_AND_DISABLED",
+    "observedAt": 1796378147683,
+    "activeJobs": 0,
+    "sourceCounts": {
+      "critical": 0,
+      "transactional": 0,
+      "bulk": 0
+    },
+    "dlqCounts": {
+      "critical": 2,
+      "transactional": 2,
+      "bulk": 59
+    },
+    "disabled": true,
+    "publicUrls": false,
+    "schedules": 0,
+    "finalDeployment": "e05d976f-374c-4b02-b055-e0a008dd84b2",
+    "finalVersion": "16ae874e-0d81-40b0-9940-cd73e48372d6"
+  },
+  "independentReadback": {
+    "observedAt": 1796378269960,
+    "disabled": true,
+    "bindingNames": [
+      "NOTIFY_ASYNC_BULK",
+      "NOTIFY_ASYNC_CRITICAL",
+      "NOTIFY_ASYNC_STAGING_ENABLED",
+      "NOTIFY_ASYNC_TRANSACTIONAL",
+      "NOTIFY_DB"
+    ],
+    "deployment": "e05d976f-374c-4b02-b055-e0a008dd84b2",
+    "version": "16ae874e-0d81-40b0-9940-cd73e48372d6",
+    "schedules": 0,
+    "publicUrlEnabled": false,
+    "previewEnabled": false,
+    "ledger": [
+      {
+        "state": "accepted",
+        "n": 2,
+        "once_only": 2,
+        "scrubbed": 2
+      },
+      {
+        "state": "uncertain",
+        "n": 1,
+        "once_only": 1,
+        "scrubbed": 1
+      }
+    ]
+  },
+  "qualification": {
+    "boundedNativeExecution": true,
+    "hostedPhasePresence": true,
+    "prolongedEndurance": false,
+    "realProducer": false,
+    "realProviderDelivery": false,
+    "populationCapacity": false
+  },
+  "validation": "Existing readConsumerEvidence replayed against captured actual native API pages; no generated measurements."
+}

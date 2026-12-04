@@ -41,6 +41,10 @@ See [remote qualification evidence](docs/phase1-closure-evidence.md), [load qual
 - Retention: terminal payload scrubbing and read-only retention preview verified; dedup archive migration 0016 and synthetic compaction verified in isolated D1. Shared validated preview/compaction cutoffs prevent shortening an approved longer horizon; policy ratification, producer horizons and production purge remain open.
 
 
+### NTF-09 native execution follow-up (2026-12-04)
+
+The authenticated native Cloudflare control plane executed a bounded synthetic probe successfully; NTF-09 is no longer globally blocked on remote execution. Three owned staging fixtures and six references produced two accepted-once jobs and one correctly fenced expired claim. The existing evidence reader correlated both active-version consumer invocations, all 17 phase samples were valid, and all five phases were present, including a measured 179ms reconciliation. Independent readback verified disabled staging, zero active jobs, empty source queues, unchanged historical DLQs (2/2/59), unchanged five-binding topology, no schedules or public URLs. An initial Bulk invocation used the old disabled version and requested a 60-second retry: settings readback alone does not prove runtime readiness. See [the execution protocol and exact scope](docs/async-native-staging-execution.md) and [structured evidence](docs/evidence/ntf09-native-phase-probe-20261204.json). This establishes the bounded native execution path and hosted phase observations; prolonged endurance and the approved real Telegram producer/provider pilot remain open in [#160](https://github.com/Trigenys/trigenys-notify/issues/160).
+
 ## Phase 2 — Platform Engineering (P1)
 
 - [ ] NTF-11 — Dynamic application and tenant registry, server-owned channel policies.
