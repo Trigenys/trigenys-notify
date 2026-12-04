@@ -2,6 +2,7 @@ import {logAsyncHealth,logBrokerHealth} from '../../src/core/async-observability
 import {consumeAsyncBatch,pumpAsyncOutbox,type QueueBindings} from '../../src/core/async-queue-transport.js';
 import type {NotifyDatabase} from '../../src/core/group-routing.js';
 import type {DeliveryClaim,DeliveryOutcome} from '../../src/core/async-outbox.js';
+import {parseEnduranceWindow,admitScheduledEndurance,duplicateEnduranceBindings} from './async-staging-endurance.js';
 interface Env {
   NOTIFY_DB:NotifyDatabase;
   NOTIFY_ASYNC_CRITICAL:QueueBindings['critical'];
@@ -29,7 +30,7 @@ function timedWindow(value:string|undefined,now=Date.now()):boolean{
 export default {
   fetch():Response{return new Response('Not found',{status:404});},
   async queue(batch:MessageBatch<unknown>,env:Env):Promise<void>{
-    if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true'&&!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED)){
+    if(env.NOTIFY_ASYNC_STAGING_ENABLED!=='true'&&!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED)&&!parseEnduranceWindow(env.NOTIFY_ASYNC_STAGING_ENABLED)){
       // Diagnose an inactive invocation without exposing the activation value,
       // reference body, event ID, recipient or credential. Behavior unchanged.
       const value=env.NOTIFY_ASYNC_STAGING_ENABLED;
@@ -48,7 +49,8 @@ export default {
     const tickId=crypto.randomUUID();
     const scheduledAt=Number.isSafeInteger(event.scheduledTime)&&event.scheduledTime>0?event.scheduledTime:null;
     const tick={tickId,scheduledAt,startedAt};
-    if(!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED,startedAt)){
+    const campaign=parseEnduranceWindow(env.NOTIFY_ASYNC_STAGING_ENABLED,startedAt);
+    if(!timedWindow(env.NOTIFY_ASYNC_STAGING_ENABLED,startedAt)&&!campaign){
       console.info('notify.async_pump_tick',{...tick,phase:'skipped',reason:'inactive_window'});
       return;
     }
@@ -56,9 +58,16 @@ export default {
     const queues={critical:env.NOTIFY_ASYNC_CRITICAL,transactional:env.NOTIFY_ASYNC_TRANSACTIONAL,bulk:env.NOTIFY_ASYNC_BULK};
     let failed=false;
     try{
-      const stats=await pumpAsyncOutbox(env.NOTIFY_DB,queues);
+      let canPump=true;
+      if(campaign){
+        const slot=await admitScheduledEndurance(env.NOTIFY_DB,campaign,event.scheduledTime,startedAt);
+        console.info('notify.async_endurance_slot',slot);
+        canPump=slot.canPump;
+        failed=slot.status==='aborted';
+      }
+      const stats=canPump?await pumpAsyncOutbox(env.NOTIFY_DB,campaign?duplicateEnduranceBindings(queues):queues):null;
       console.info('notify.async_pump',stats);
-      failed=stats.lanes.some(lane=>'error' in lane||lane.failed>0);
+      failed=failed||(stats?.lanes.some(lane=>'error' in lane||lane.failed>0)??false);
     }catch{
       failed=true;
       console.warn('notify.async_pump_unavailable');
