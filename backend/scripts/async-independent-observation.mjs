@@ -83,6 +83,8 @@ export function summarizeObservation({first,second,diagnostic,scheduler,issues})
    coverage:'NOT_ESTABLISHED',alertDelivery:'NOT_ESTABLISHED',resolution:'NOT_INFERRED_FROM_ABSENCE'};
 }
 export async function observeOnce({config,token,http=fetch,clock=Date.now,wait=sleep}){
+ expectedNames(config);
+ if(config.account_id!==account||config.name!==service||config.d1_databases?.find(x=>x.binding==='NOTIFY_DB')?.database_id!=='6b9f0fb8-84fd-4d6f-b7fe-0a1b264b54ad'||typeof token!=='string'||!token.trim())throw Error('INVALID_STAGING_CONFIG');
  let first=null,second=null,diagnostic=null,scheduler=null,issues=null;
  try{first=await sample(config,token,http,clock);await wait(30000);second=await sample(config,token,http,clock);diagnostic=correlate(first,second);}catch{/* explicit gap below */}
  const to=clock();
