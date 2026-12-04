@@ -85,7 +85,7 @@ Main references:
 
 - [Scalability and platform roadmap](ROADMAP.md) — proposed reliability, platform, notification intelligence and SaaS phases.
 - [Bounded native staging execution](docs/async-native-staging-execution.md) — actual NTF-09 hosted phase probe, verified rollback and configuration propagation evidence.
-- [Prolonged native scheduled endurance](docs/async-scheduled-endurance.md) — completed 24-slot hosted profile: 107 accepted-once synthetic jobs, 214 acknowledged references, replayable evidence and verified teardown. The approved real Telegram producer/provider pilot remains open in [#160](https://github.com/Trigenys/trigenys-notify/issues/160).
+- [Prolonged native scheduled endurance](docs/async-scheduled-endurance.md) — completed 24-slot hosted profile: 107 accepted-once synthetic jobs, 214 acknowledged references, replayable evidence and verified teardown. The approved real Telegram producer/provider pilot remains open in [#163](https://github.com/Trigenys/trigenys-notify/issues/163).
 
 - [Transactional email through SMTP](docs/transactional-email.md): scoped product API, centrally configured sender/credentials and D1 receipts. Commerce Factory is the first email consumer; activation remains off until Spacemail credentials and real delivery are verified.
 

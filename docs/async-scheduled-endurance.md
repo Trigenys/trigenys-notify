@@ -57,4 +57,4 @@ node scripts/async-scheduled-endurance-replay.mjs
 
 ## Qualification scope
 
-Prolonged finite synthetic staging endurance is qualified. Real authenticated producer intake and Telegram provider receipt still require the approved noncritical project, dedicated bot and consenting private recipient recorded in [#160](https://github.com/Trigenys/trigenys-notify/issues/160). NTF-09 as a whole remains open and phase 2 stays gated.
+Prolonged finite synthetic staging endurance is qualified. Real authenticated producer intake and Telegram provider receipt still require the approved noncritical project, dedicated bot and consenting private recipient recorded in [#163](https://github.com/Trigenys/trigenys-notify/issues/163). NTF-09 as a whole remains open and phase 2 stays gated.
