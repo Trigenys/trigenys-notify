@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "PREPARING_NATIVE_SCHEDULED_NOT_QUALIFIED",
+  "status": "NATIVE_SCHEDULED_RUNNING_NOT_QUALIFIED",
   "plan": {
     "schemaVersion": 1,
     "runId": "41eaa4b236c3704e0c44bbcff6a78743",
@@ -20,9 +20,49 @@
     "warmupJobs": 3,
     "identityFactory": "makeNativeEndurancePlan(runId)"
   },
-  "window": null,
-  "scheduledCron": "* * * * *",
+  "window": {
+    "runId": "41eaa4b236c3704e0c44bbcff6a78743",
+    "start": 1796391000000,
+    "stop": 1796392620000
+  },
+  "activation": {
+    "activatedAt": 1796390787593,
+    "flag": "endurance:41eaa4b236c3704e0c44bbcff6a78743:1796391000000:1796392620000",
+    "deploymentId": "97eb257e-d07e-4111-9ab6-7d2268519efd",
+    "version": "6fd162ee-1736-4e60-b23d-f2d01b91b19b",
+    "bundleMatches": true
+  },
+  "sourceSha": "be105f5487df48152de6f85dc1d084876eea5b41",
   "bundleSha256": "07588d5e7a59038ddd4041c8e65bca012c656c50163377603cb4a0a251557c4f",
+  "readinessTicks": [
+    {
+      "scheduledAt": 1796390713000,
+      "startedAt": 1796390713414,
+      "phase": "skipped"
+    },
+    {
+      "scheduledAt": 1796390653000,
+      "startedAt": 1796390653432,
+      "phase": "skipped"
+    }
+  ],
+  "usageBefore": {
+    "from": "2026-12-04T00:00:00.000Z",
+    "to": "2026-12-04T13:22:46.041Z",
+    "totals": {
+      "queues": {
+        "billableOperations": 287
+      },
+      "d1": {
+        "rowsRead": 75228,
+        "rowsWritten": 2656
+      },
+      "worker": {
+        "requests": 4413
+      }
+    },
+    "sampling": "adaptive; not an invoice"
+  },
   "orchestration": "Native scheduled handler; connector used only for configuration and readback.",
   "result": null
 }
