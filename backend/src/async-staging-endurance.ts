@@ -21,13 +21,15 @@ export async function scheduledEnduranceRefs(runId:string,slot:number):Promise<J
  return refs;
 }
 type Prefix={global_active:number;owned_active:number;previous_count:number;current_count:number;warmup_accepted:number};
-export interface NativeSlotResult {runId:string;slot:number|null;scheduledAt:number;startedAt:number;status:'waiting'|'warmup'|'admitted'|'duplicate'|'complete'|'aborted';created:number;existing:number;jobs:number;canPump:boolean;reason?:string;}
+export interface NativeSlotResult {runId:string;slot:number|null;nominalMinute:number;scheduledAt:number;startedAt:number;status:'waiting'|'warmup'|'admitted'|'duplicate'|'complete'|'aborted';created:number;existing:number;jobs:number;canPump:boolean;reason?:string;}
 /** Finite staging-only producer. No network, credentials, recipients or schema.
  * Scheduled arrivals no longer depend on a ChatGPT/MCP request completing. */
 export async function admitScheduledEndurance(db:NotifyDatabase,window:EnduranceWindow,scheduledAt:number,now=Date.now()):Promise<NativeSlotResult>{
- const raw=(scheduledAt-window.start)/MINUTE;
- const result:NativeSlotResult={runId:window.runId,slot:Number.isInteger(raw)?raw:null,scheduledAt,startedAt:now,status:'waiting',created:0,existing:0,jobs:0,canPump:false};
- if(!Number.isSafeInteger(scheduledAt)||scheduledAt%MINUTE!==0||!Number.isSafeInteger(now)||now<scheduledAt||now>=window.stop)return {...result,status:'aborted',reason:'INVALID_NATIVE_TICK'};
+ // Native scheduledTime is authoritative and may have a seconds offset.
+ // Bucket the slot, retain the raw timestamp, and measure lateness from it.
+ const raw=Math.floor((scheduledAt-window.start)/MINUTE);
+ const result:NativeSlotResult={runId:window.runId,slot:Number.isInteger(raw)?raw:null,nominalMinute:window.start+raw*MINUTE,scheduledAt,startedAt:now,status:'waiting',created:0,existing:0,jobs:0,canPump:false};
+ if(!Number.isSafeInteger(scheduledAt)||!Number.isSafeInteger(now)||now<scheduledAt||now>=window.stop)return {...result,status:'aborted',reason:'INVALID_NATIVE_TICK'};
  if(raw< -1)return result;
  const warmup=await scheduledEnduranceRefs(window.runId,-1),previous=[...warmup];
  if(raw===-1)previous.length=0;
