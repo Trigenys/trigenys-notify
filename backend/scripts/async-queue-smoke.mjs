@@ -261,6 +261,11 @@ try{
   await sleep(2200);
   assert.deepEqual(await readReconciliation(),reconciled);
   await ready();
+  console.log('notify.local_reconciliation_evidence '+JSON.stringify({schema:1,scope:'LOCAL_SYNTHETIC',
+    abandonedUncertain:Number(reconciled[0].state==='uncertain'),pendingAccepted:Number(reconciled[1].state==='accepted'),
+    attemptsUnchanged:reconciled.every(r=>r.attempts===1),payloadsScrubbed:reconciled.every(r=>r.sealed_payload===null),
+    tokensCleared:reconciled.every(r=>r.delivery_token===null&&r.delivery_deadline_ms===null),
+    duplicatesUnchanged:true,activeAfter:await active()}));
   console.log('Consumer reconciliation smoke passed: real local workerd queue, expired Bulk lease fenced, pending job accepted once, duplicate references leave terminal ledger unchanged; no scheduler or provider.');
   const report=await runEndurance({
     preflight:async()=>{await ready();return {};},
