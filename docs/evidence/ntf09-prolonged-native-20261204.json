@@ -1,0 +1,870 @@
+{
+  "schemaVersion": 1,
+  "status": "IN_PROGRESS_NOT_QUALIFIED",
+  "plan": {
+    "schemaVersion": 1,
+    "runId": "7d27d80f379f00fd4550ea340edf9ee2",
+    "slots": [
+      {
+        "slot": 0,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "d01a96a80cfc618a902be55b204ffbfcf00af44fb3dc2c747456a1c6eeec62c1"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "c8ca4fedd00c3d91d7abeab999f7f4023c496d45357fd5a97c4394bf56eee10c"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "75d2bf50afd016fb1c301dac6d6d83ec9e0979dded56cbdb3f0be7712a8963e6"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "2fa7e2eccb6c537f4608a5a263cd5841bb95b18436ce30b92ad9b2b9ff905932"
+          },
+          {
+            "project": "fixture",
+            "channel": "telegram",
+            "priority": "critical",
+            "eventId": "1d4edf6b3aa0f274a2b0959136e1d35ed00b145e2effad866856f8ae961475b3"
+          },
+          {
+            "project": "fixture",
+            "channel": "telegram",
+            "priority": "transactional",
+            "eventId": "51becbe3e7194053b027eb8249db2343d17c978b9505d5d85623ebda5a0210ed"
+          }
+        ]
+      },
+      {
+        "slot": 1,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "dd669c6a497eb0b695cdd734e096373f2bc266040d1d79e445d47a2a3d848035"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "b6e87b1c03892fc02ae807d5bd301dee1f6be5a7e9f3f07b24a0eb03bccb7d97"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "31ea1af7d8bd54d3bbea17eef3e0fb077fc56b9f752403d925b494ef5dc42321"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "e25e51e685dc27942c473b5b7d61c6df60f5906c8f849e70a87aa668192e89af"
+          }
+        ]
+      },
+      {
+        "slot": 2,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "e873f7b5b168b8467836e194349e87d532f9b85254b6e50861dfa03c3312650d"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "5009b427a4935a304955c5a9682c405e086ea6d6f3968ec9e720d09252c6a77c"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "c796c4b311a5b56b48ac412d81ae907115671dc04308999bb1056add8d51c48f"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "cffdeeb419e266921f041df50957f6b9decd3052d2b950b87e21dbec3bd81a08"
+          }
+        ]
+      },
+      {
+        "slot": 3,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "a6b34672673617d03d3bafce521d7801d0c23d50f852f7812ca4f5fca59f36dc"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "43a45d3a13654dcbfc42e6209cb75dab3c9c80120b05747178cd6cbd314913fb"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "300538406629af07b92d666714c59a83fc61718d4cd8e6dc17bb10f8b6fbe8a6"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "641dc816b102c010380f43d0aaa0aa2fe3d55a0400125ebb83e900cb52445c71"
+          }
+        ]
+      },
+      {
+        "slot": 4,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "e5b0946d3b46576aa4bcdc65044dfe1b8de6e99015eae6d5ccf3e0c2e5e76bdf"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "cf1a40cb67878eada050924f6bbe0b775e4a43eb5bafbbe4b600cdb8e1bdf385"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "c8ef1ae900812b8b513deb1e564248f9b7633727b25afa2ae8d23f8c1a914c09"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "f03ca21c6a882c4bf3b0c51e3c13c968f0c8d316a94d3874624df26e8320cf9b"
+          }
+        ]
+      },
+      {
+        "slot": 5,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "b562dd8daf61322094618929a0f4b390837059e0186b78ad3790df784cae1395"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "e54d91e3a5336801140fc23f189ee4fcd11876dfed880c4ef61a7d6d36603317"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "91a8c8744c6ca2e42cd7b543d140bc428372e5dd2bda95e7a7eae623f4d88ec0"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "c0e3085df10b74dbda07deb271f93a70b07e7ceb5266c3d4a6af2fb54b852016"
+          }
+        ]
+      },
+      {
+        "slot": 6,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "63f07f6671e6614ebda2f3d6a53803795f1a497cf3de8eacccfb875b9bdff02a"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "82835fa674f68b48661d0ba1578e6504c7fb1f8206dc9f714508fedd35b0bc48"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "10a3f244278f3c7161e499887bf925d86815c6742a28f22574268cf431537551"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "1059e25ea7fa2e7e544aee9685248e9a1dd3c8b4fed09026a55956fb1872e042"
+          },
+          {
+            "project": "fixture",
+            "channel": "telegram",
+            "priority": "critical",
+            "eventId": "a5269f6396f475ae576604db22f2031c305608083dc49a99cc7e9337e8238dcc"
+          },
+          {
+            "project": "fixture",
+            "channel": "telegram",
+            "priority": "transactional",
+            "eventId": "610800696f43f79348fe6e4228c2407e857a5cba8beddfb7a6f01b0eb89bd997"
+          }
+        ]
+      },
+      {
+        "slot": 7,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "e7c75edb20938a1fbd0c089925b625d8d726c4825be1d8f610c6e5134d65b622"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "0f7972f0a4f1a9283e7fde86df3c0def9cb707ccb4be15857738a56c78fdec43"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "2d88004223ba22f227d3866a7b483fc8761272327f9b97c7c9b3940dac8aa54c"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "1aa7a353dba2f511d3b5914956fcb49360b91e40281bca0ca093d515296b1dfc"
+          }
+        ]
+      },
+      {
+        "slot": 8,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "f7d219252680424b2b9c364ce5009346a05729fb12cc8362b1c34ba910e3a468"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "7a654a95a9b70fae6860c9f431c6fefbe46c907ce92bbbf62930288a1286b86c"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "6a86b17d69feee5429df164f8492aef99698fe48445fb2819e74a00de6402b6c"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "b9e73eaeaa8f72525bb356c4a757156c2fccca0bcf7e9356756b90994d6bb4f6"
+          }
+        ]
+      },
+      {
+        "slot": 9,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "78816009cbe4301171b193b0eacff0b5480c43e38c8c6d8b96fd035a79980ac2"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "7383e2931deba8cb7b1c65bd04fa8d294b0047926c3a966df853187a5cfd9ce6"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "4179f2763015d6916c13814cf45bd0df190fd1d460aceb56dc3a63843e9ca0a5"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "66e3c3a92e8d590444393fb66c0f6ae9672b39786159ef74dd5e48195557b1fe"
+          }
+        ]
+      },
+      {
+        "slot": 10,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "d0718999b9603cc80517a82ff84ce1d46d99d816156db72b40ea2b51e176432b"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "60d5e44d9df8987bc29c33bde6a773eb7a466dc41707609bff1776581be53c25"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "4f32f2732fedb65907d432cc4f23af40d8eb6541bcd09c8f56e729e5dde39270"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "363223e80d887015a71bde9a1fa4cbd2e7bc5d988071ee62467342aae122d2c7"
+          }
+        ]
+      },
+      {
+        "slot": 11,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "c1eec376311fc93a3c2115a0b0b08ac7cd2c6e265ef9925d4e042235d3a42f6f"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "495af47520f6e0af93823902b0d02daf7d9d0aa73f67677832ae77d7c9ba59c4"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "9a306179bc7f554a856315791602dbd058ceec8cb33e9c60d00b9adbc1da2caa"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "e1c70df9c3f351a4a3b9b80493a15ec2e82b301fa57bd127769b5239ff9a4b08"
+          }
+        ]
+      },
+      {
+        "slot": 12,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "4a06b511c81617b77bedaea2e5cab83e3705002515f82dbd3209f2259617c5aa"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "d9bba1fb6e95a43decff7788bbd9ce1fa191f698011cf82e9f2f6ce977337c97"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "71c48d8a0ec072decccce24f6540ec060071c3dea3af82ee5371e5a03ce7b196"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "62d22f535d5f5b4824b6ecf0474cf9647d642bee27d70d8e1b48090a0aa7d3ae"
+          },
+          {
+            "project": "fixture",
+            "channel": "telegram",
+            "priority": "critical",
+            "eventId": "d0009eb996018eff96f96a0291af3ae60d2d8c78cddbdcb25a6c502e4601b03e"
+          },
+          {
+            "project": "fixture",
+            "channel": "telegram",
+            "priority": "transactional",
+            "eventId": "269bcf440281abedfb2d32c5cef9a71c2caff7d6014ea556cba2751dfb67bd12"
+          }
+        ]
+      },
+      {
+        "slot": 13,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "88b3bf4521bd108a9166a5206a466514d954ed1805398c18e07e57978770f19a"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "2ee2175570c8ecbf360782bfca1f0ad782d1ebfde384823b333b8755956f23d0"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "006263eb98afffca3ba87aa499136727e10bb053763574a5dd3b6f7fbd7dd357"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "5b9883b6e1cf2257f3dbdbc1b5a05ec9d95d991bd132abe3fae0828d1c7145b8"
+          }
+        ]
+      },
+      {
+        "slot": 14,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "828f8d98a2818414fd6f871929c7afd5091f5bc6334e6b17ed4e7bbd1c47a682"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "944bf0a45d55fad08f98186377e9ec222ae2af9a4d72d14f097619fbe52993b8"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "f7a7207aa12b644ed3723d195ce0ac432a03816a53163cb0627753c54658ca5d"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "eb16cd13a4c4de08d4481bdcbda205eb3a3139a1a63e66e0ad84c4c6a3e056e5"
+          }
+        ]
+      },
+      {
+        "slot": 15,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "9e0c162b6059df1d4ed06cab66bb5363014c09f36122dd76c3ff0adc83ee7c13"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "45f09b694a5c4fa929743c666baff32130e834ab349e827d692fb43655574e15"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "40e538aee186716a10a716b2395a2418877214162897a95e861bff2e6ee62a63"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "2e2f0f11a65861d14c6cbfd6b3ffcab3aa7410833fa1c3cc6c7f1c0461649dfd"
+          }
+        ]
+      },
+      {
+        "slot": 16,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "be868a06e8aead1850768754301f39735433d09522573bc74c22795f2daa0386"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "d3d4da8d5729c9002a709ce87875600bf79979cf07ced07943d3d95927f7d7f5"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "4be26679a5b480811ed6ae23795ea8cf2de7ffbd0399b4a250fbd63848d877fb"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "0251f90318a23b6f509e14830d32df2062d05f8fffc8bbdb521691ef6db3d9dd"
+          }
+        ]
+      },
+      {
+        "slot": 17,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "2ecb0ac82e691560a42274206a0035f23a072fe1e04cfcdadbcdeb9c4a2eb6b8"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "bf3f5209271001a1e320ad778016754980d3562eb33b47f10d64c5fa8b303785"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "2fe96b2043cf08ab58004690fcf6f0d4e76de8668a7a0932a4df3fec8615f7fe"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "3099df20a105851f83dc883a19b7e1079366819b5e775ba5dc077dd786cdbb8a"
+          }
+        ]
+      },
+      {
+        "slot": 18,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "6121370ffb6917e2f986148d6726fb788dc130334b8e2e7786e2eec3a3eafeb3"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "2261108880acaa2a10631db48cec6058f680af4927bfa1e2db6191b9e91b00a8"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "de61954d7da5ba39c6b545fa1e3324b4d3f02039857a5e8406a118aa856cc785"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "3eefe5d54b2dd56d9bddd393078a9f4fed64b9a3cadaf8652ca2d77864da546f"
+          },
+          {
+            "project": "fixture",
+            "channel": "telegram",
+            "priority": "critical",
+            "eventId": "277be6804cffd3d293ff346edac3e35e80f7e92faf3c39450302aa33b4dd027a"
+          },
+          {
+            "project": "fixture",
+            "channel": "telegram",
+            "priority": "transactional",
+            "eventId": "8259cbfa4b2e786ed03aa92b1aa6ac880e653898824b3e5ea0a282c69822a8df"
+          }
+        ]
+      },
+      {
+        "slot": 19,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "5c49117f011efea4a4ea300dcabf68d3803fb64381a262f71a39e2157a995f9d"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "6eb4465c934041a5f1c5028b8e83ec5718dc559b29f551898cb1b0d50b65fa64"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "14e0eaf422ae5e76f41fedf8ce16024ebef96e5fb2092304bac5e342b8e6bedf"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "61d4bf695992b31d4c0be81ce6cbd62611a4c0b1b7f428bde5f93ce829e92d04"
+          }
+        ]
+      },
+      {
+        "slot": 20,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "ea7ab4fe3cf01253cbc49d5a12f73ee3e5af6e4b88480cc0a70131a2c86bfb44"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "daed7bb55671f20b8988eac36455f6fc501efc2d62a794480f32998128199079"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "9664ca5e265d75f279edb75531d7d05d472aa47e285a81934e7ed824447d6055"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "18272e651f33eb92e59eb96a9cd034a3486ecd85b4ea1f8d4c99a99c5fb8abb5"
+          }
+        ]
+      },
+      {
+        "slot": 21,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "7851c04e5bee8a17e560f9b0b611f40de5995dff83c71bd878fda8e00910072b"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "f81026a10b38d84a1a2df40005f16cadcd65d4c500ed90dd05d364990864e88a"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "a3fb19aec00952140bd8ee57c86ff0e7579b34dc38cf2a9ab5a6ef6e704d683d"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "4db9b3802ebeedec7438e1fdc836ed97c6054fff456f91e5813663cf17fccc13"
+          }
+        ]
+      },
+      {
+        "slot": 22,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "15e71a008c5872652ff57653a0191b6252347cb5bf41488f979dc8497db263d5"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "2f85dfcc7127c1d096893d5d0065f0e4611ae9cce0dbfc96613666148e4a4f82"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "0d92ea1078db688c3ef282509e9848693e30efb6a7214c2b72eb730ef61847d4"
+          },
+          {
+            "project": "fixture-quiet-a",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "17969712f5287b0e05ecb972d6b87cfc8ac874aa8299b8291e7ba1b12842ec0f"
+          }
+        ]
+      },
+      {
+        "slot": 23,
+        "refs": [
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "0968607911207222ad72d4ed14294096ba41dada472afbaecfa4cf6a6134f1c6"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "345f86ed749e41638d6c6d36522a55c32ffac545148e15697d29ce07e36aea1d"
+          },
+          {
+            "project": "fixture-noisy",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "88f71d822de7d1980384e8efe5b70542cbd4e6092ca55ec35c82cd1885ab877d"
+          },
+          {
+            "project": "fixture-quiet-b",
+            "channel": "telegram",
+            "priority": "bulk",
+            "eventId": "8759c38d5d31aadc265d28c952f9fbce88a7a2815e324860ecca99426166233f"
+          }
+        ]
+      }
+    ],
+    "warmup": [
+      {
+        "project": "fixture",
+        "channel": "telegram",
+        "priority": "critical",
+        "eventId": "e63b4948f477d4d3b53857bed6c2c9486a53d33338ad97a9403abc52acb60d28"
+      },
+      {
+        "project": "fixture",
+        "channel": "telegram",
+        "priority": "transactional",
+        "eventId": "1b5eb97bcdf91192ca4814f596380aba9891298fdaa3490fc2b166aee704dce9"
+      },
+      {
+        "project": "fixture",
+        "channel": "telegram",
+        "priority": "bulk",
+        "eventId": "e75dbec705b45f6bca2ac0204ba8cd202257d3c1956a9545d246a6c0d26fa148"
+      }
+    ],
+    "intervalMs": 60000,
+    "maxLatenessMs": 15000,
+    "observationMs": 1440000,
+    "activationMs": 2100000,
+    "propagationBufferMs": 90000,
+    "drainMs": 120000,
+    "measuredJobs": 104,
+    "totalJobs": 107,
+    "totalReferences": 214,
+    "objectivesMs": {
+      "critical": 30000,
+      "transactional": 120000,
+      "bulk": 600000
+    }
+  },
+  "activation": {
+    "activatedAt": 1796382178389,
+    "lease": "until:1796384275912",
+    "deployment": {
+      "id": "16ccf487-83c6-4507-83af-521bd55e5e1a",
+      "version": "7756d3d9-7ef4-44bc-a0e9-f7da3310ac58"
+    }
+  },
+  "usageBefore": {
+    "queues": {
+      "data": {
+        "viewer": {
+          "accounts": [
+            {
+              "queueMessageOperationsAdaptiveGroups": [
+                {
+                  "sum": {
+                    "billableOperations": 22
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "errors": null
+    },
+    "d1": {
+      "data": {
+        "viewer": {
+          "accounts": [
+            {
+              "d1AnalyticsAdaptiveGroups": [
+                {
+                  "sum": {
+                    "rowsRead": 11306,
+                    "rowsWritten": 1473
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "errors": null
+    },
+    "worker": {
+      "data": {
+        "viewer": {
+          "accounts": [
+            {
+              "workersInvocationsAdaptive": [
+                {
+                  "sum": {
+                    "requests": 3529
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "errors": null
+    }
+  },
+  "acceptance": {
+    "exactSlots": 24,
+    "measuredJobs": 104,
+    "warmupJobs": 3,
+    "references": 214,
+    "independentArrivalIntervalMs": 60000,
+    "maxStartLatenessMs": 15000,
+    "minimumObservationMs": 1440000,
+    "requiredAcceptedAttempts": 1,
+    "unchangedDlq": {
+      "critical": 2,
+      "transactional": 2,
+      "bulk": 59
+    },
+    "finalDisabledAndDrained": true
+  },
+  "result": null
+}
