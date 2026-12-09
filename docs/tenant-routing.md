@@ -1,0 +1,110 @@
+# Tenant routing: channel per tenant, inbound forwarding, outbound messages, scheduled jobs
+
+Generic Notify capability for any product that serves end customers over WhatsApp (first consumer: the Eli commerce assistant).
+Nothing is product-specific in code: products, endpoints and tenants are declared in D1 through admin/caller APIs, secrets are referenced **by name** only.
+
+Disabled by default: with `NOTIFY_TENANTS_ENABLED` unset or `false` every new route answers 404, the cron does nothing and the existing WAHA staff path is unchanged.
+
+## Model (migration `backend/migrations/0017_tenant_routing.sql`)
+
+| Table | Owns |
+|---|---|
+| `notify_products` | product config: inbound URL + secret env name, jobs/payments base URL + token env names, `unattached_sender`, settings (renewal plans, optional week/month summaries, `window_hours`) |
+| `notify_inbound_endpoints` | `(channel, endpoint)` → product. WAHA endpoint = session name, Meta endpoint = `phone_number_id` |
+| `notify_tenants` | tenant (`= account_id`) → product, channel `waha|meta_cloud`, enabled, locale `fr|en`, `notify_to` |
+| `notify_tenant_contacts` | keyed hash of a phone number → tenant (one number = one tenant; moving it needs an explicit detach) |
+| `notify_inbound_messages` | dedup ledger on `(channel, message_id)` with lease; no body, no phone |
+| `notify_contact_windows` | last inbound per Meta contact (24 h customer-service window) |
+| `notify_outbound_messages` | `/v1/messages` idempotency ledger (request hash, state, replayed response) |
+| `notify_schedules`, `notify_jobs` | synced summary schedules and materialized jobs (summary / renewal_reminder / read_only_notice) |
+
+Phone numbers are never stored in clear in routing tables (HMAC with `NOTIFY_CONTACT_HASH_KEY`) and never logged in full.
+
+## API
+
+Errors: `{"error":{"code","message"}}`.
+
+### Administration (`x-notify-admin-key: $NOTIFY_ADMIN_KEY`) — all `PUT`, idempotent, response carries `changed`, `?dry_run=1` writes nothing
+
+- `PUT /v1/admin/products/{product}`
+  ```json
+  {"inbound_url":"https://eli.example/v1/inbound","inbound_secret_env":"ELI_INBOUND_SECRET","unattached_sender":"drop",
+   "jobs_base_url":"https://commerce.example","jobs_token_env":"ELI_JOBS_TOKEN",
+   "payments_base_url":"https://payments.example","payments_token_env":"ELI_PAYMENTS_TOKEN",
+   "settings":{"renewal":{"default_plan":"monthly","plans":{"monthly":{"months":1,"amount_xaf":5000}}},"window_hours":24}}
+  ```
+  URLs: https, no credentials/query/fragment. `*_env` are Worker secret **names** (`[A-Z][A-Z0-9_]*`), never values.
+- `PUT /v1/admin/endpoints/{waha|meta_cloud}/{endpoint}` `{"product":"eli-commerce"}`
+
+### Product callers (`Authorization: Bearer $NOTIFY_CALLER_<NAME>_TOKEN`, scoped by `NOTIFY_API_CALLERS_JSON`)
+
+- `PUT /v1/tenants/{tenant_id}` `{"product","channel":"waha|meta_cloud","enabled","locale","notify_to"}` — **channel switch is reversible at runtime, no redeploy**.
+- `GET /v1/tenants/{tenant_id}` → `{tenant_id, product, channel, enabled, locale, notify_to_set}`
+- `POST /v1/tenants/{tenant_id}/contacts` `{"phone":"+237…","action":"attach|detach"}` — 409 `contact_attached_elsewhere`.
+- `PUT|DELETE /v1/tenants/{tenant_id}/schedules/{shop_id}` — PUT pulls `GET {jobs_base_url}/v1/shops/{shop_id}/schedule` (`{"summary_time":"20:00","recipients":[…]}`); 404 there removes the schedule.
+- `POST /v1/messages`
+  ```json
+  {"tenant_id":"acct-1","to":"+2376…","idempotency_key":"sale-42",
+   "text":"…" | "media":{"url":"https://…","mime":"image/jpeg","caption":"…"} | "template":{"name":"daily_summary","params":{…}}}
+  ```
+  - `waha`: direct send (template rendered as text in the tenant locale; media sent as a link unless `WAHA_SEND_MEDIA=true`).
+  - `meta_cloud`: free text/media inside the 24 h window; outside it a utility template is required (422 `template_required`) and must be listed in `NOTIFY_META_APPROVED_TEMPLATES` (422 `template_not_approved`).
+  - 202 `{accepted:true, channel, mode, provider_message_id?}`; same key + same body → stored response with `duplicate:true`; same key + other body → 409 `idempotency_conflict`; concurrent → 409 `in_progress`.
+
+### Provider webhooks
+
+- WAHA: the existing `POST /v1/whatsapp/groups/webhook` route (WAHA HMAC unchanged). A session attached to a product is routed to that product; any other session keeps the historical staff path.
+- Meta: `GET|POST /v1/meta/webhook` (subscription challenge with `META_WEBHOOK_VERIFY_TOKEN`; `X-Hub-Signature-256` with `META_APP_SECRET`).
+
+Each inbound message is claimed once on `(channel, message_id)` and forwarded:
+
+```
+POST {inbound_url}
+X-Timestamp: <unix s>   X-Signature: sha256=hex(HMAC(secret, ts + "." + raw))   X-Request-Id: inbound:{channel}:{message_id}
+{"message_id","channel","tenant_id"|null,"from":{"phone","name?"},"type":"text|image|audio","text?","media_url?","media_mime?","received_at"}
+```
+
+A non-2xx/timeout answer marks the claim `failed` and Notify answers 503 so the provider retries; a duplicate is never forwarded twice. `received_at` is local time (`NOTIFY_SCHEDULE_UTC_OFFSET`, default `+01:00`).
+Media are exposed through `GET /v1/media/{token}`: signed (`NOTIFY_MEDIA_URL_KEY`), expiring (`NOTIFY_MEDIA_URL_TTL_S`, default 3600 s), proxied from the provider; the provider URL is never disclosed.
+
+### Entitlement (`POST /v1/events/entitlement`, HMAC like the inbound forward, secret `NOTIFY_ENTITLEMENT_WEBHOOK_SECRET`)
+
+Body `{"account_id","state":"trial|active|reminder|read_only|dormant","ends_at","plan?"}`. Jobs keyed `{kind}:{account_id}:{ends_at_ms}`:
+`renewal_reminder` at J-7 (or now if already inside), `read_only_notice` at J0. Replaying the same event is a no-op; a moved `ends_at` cancels the old pending jobs; `dormant` cancels everything.
+At run time the reminder calls `POST {payments_base_url}/v1/payment-links {request_id, account_id, plan, months, amount_xaf, phone}` → `{link_url, reference, expires_at}` and sends the `renewal_reminder` template with `idempotency_key = job_key`.
+
+### Scheduler
+
+The existing `*/5 * * * *` cron materializes due summaries (`summary:{tenant}:{shop}:{period}:{date}`, local date, catch-up window 6 h) with `INSERT … ON CONFLICT DO NOTHING`, then runs due jobs with a lease:
+`POST {jobs_base_url}/v1/jobs/summary {request_id, account_id, shop_id, period, date}`. Commerce decides whether there is activity and sends via `/v1/messages`.
+
+## Meta utility templates
+
+Catalogue: [`config/meta-templates/notify-utility-templates.json`](../config/meta-templates/notify-utility-templates.json) (daily_summary, stock_alert, renewal_reminder, read_only_notice; fr/en; Meta names `notify_*_v1`). A test keeps it identical to the runtime copy. Submit them in Meta Business Manager, then list the approved `name:locale` pairs in `NOTIFY_META_APPROVED_TEMPLATES`.
+
+## Configuration
+
+| Variable | Kind | Purpose |
+|---|---|---|
+| `NOTIFY_TENANTS_ENABLED` | var | `true` enables routes and cron (default off) |
+| `NOTIFY_ADMIN_KEY` | secret ≥32 | admin routes |
+| `NOTIFY_API_CALLERS_JSON` | var | `{"eli":{"products":["eli-commerce"]}}` |
+| `NOTIFY_CALLER_<NAME>_TOKEN` | secret ≥32 | bearer per caller |
+| `NOTIFY_CONTACT_HASH_KEY` | secret ≥32 | keyed hash of phone numbers |
+| `NOTIFY_MEDIA_URL_KEY` / `NOTIFY_MEDIA_URL_TTL_S` | secret / var | temporary media URLs |
+| `NOTIFY_ENTITLEMENT_WEBHOOK_SECRET` | secret ≥32 | entitlement HMAC |
+| `NOTIFY_META_APPROVED_TEMPLATES` | var | `notify_daily_summary_v1:fr,…` |
+| `NOTIFY_SCHEDULE_UTC_OFFSET` | var | `+01:00` (Africa/Douala, no DST) |
+| `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN` | secrets | Meta webhook |
+| `META_CLOUD_ACCESS_TOKEN`, `META_CLOUD_API_VERSION` | secret / var | Meta send + media (existing) |
+| `WAHA_BASE_URL`, `WAHA_API_KEY`, `WAHA_SEND_MEDIA` | var / secret / var | WAHA send (existing) |
+| per product: names given in `inbound_secret_env`, `jobs_token_env`, `payments_token_env` | secrets ≥32 | e.g. `ELI_INBOUND_SECRET`, `ELI_JOBS_TOKEN`, `ELI_PAYMENTS_TOKEN` |
+
+## Deployment runbook (not executed — requires explicit approval)
+
+1. `npx wrangler d1 migrations apply <db> --remote` (0017 is additive: new tables only).
+2. `wrangler secret put` each secret above; set vars in `wrangler.production.jsonc`; keep `NOTIFY_TENANTS_ENABLED=false`.
+3. Deploy; verify existing smoke tests.
+4. `PUT` product + endpoints with `?dry_run=1`, then without; `PUT` tenants; attach contacts.
+5. Meta: register `https://<notify>/v1/meta/webhook`, submit templates, fill `NOTIFY_META_APPROVED_TEMPLATES`.
+6. Flip `NOTIFY_TENANTS_ENABLED=true`. Rollback: flip it back (all tables stay, historical WAHA path is untouched).

@@ -94,6 +94,7 @@ Main references:
 - [Reusable event contract, tenant policies and optional WAHA adapter](docs/reuse-and-channels.md)
 - [Generic WhatsApp group dispatch](docs/generic-whatsapp-dispatch.md): `POST /v1/dispatch/{project}/whatsapp`, same envelope and per-project auth as email, delivery only to the project's declared `@g.us` groups. Trigenys Studio is declared, disabled until its « Studio Comm » group exists.
 - [Central WhatsApp dispatch owned by Trigenys Notify](docs/central-whatsapp-dispatch.md) — opt-in, remains disabled until security cutover
+- [Tenant routing](docs/tenant-routing.md): per-tenant channel `waha|meta_cloud` switchable at runtime, signed deduplicated inbound forwarding, `POST /v1/messages` with idempotency and Meta utility templates, daily summaries and entitlement reminders; disabled by default
 - [Meta Cloud API officielle pour Atelier Maître](docs/meta-cloud-atelier.md) — adaptateur et route privée, désactivés par défaut
 - [Manually run live staging checks](.github/workflows/staging-smoke.yml) or use `npm run smoke:staging` (read-only).
 

@@ -105,7 +105,7 @@ function validProviderConfig(env:AtelierMetaEnv):boolean {
     env.META_CLOUD_PHONE_NUMBER_ID && /^\d{1,32}$/.test(env.META_CLOUD_PHONE_NUMBER_ID) &&
     env.META_CLOUD_API_VERSION && /^v\d{1,3}\.\d{1,2}$/.test(env.META_CLOUD_API_VERSION));
 }
-type ProviderResult =
+export type ProviderResult =
   | {accepted:true;providerMessageId:string}
   | {accepted:false;code:string;status:number;retryable:boolean};
 
@@ -115,6 +115,15 @@ function metaErrorCode(payload:unknown):number|null {
     ?payload.error.code:null;
 }
 
+/** Shared Meta Graph error mapping (HTTP status + Graph error code); never inspects messages. */
+export function classifyMetaFailure(status:number,payload:unknown):Extract<ProviderResult,{accepted:false}> {
+  const code=metaErrorCode(payload);
+  if(status===429 || [4,80007,130429,131056].includes(code??-1))
+    return {accepted:false,code:"RATE_LIMITED",status:503,retryable:true};
+  if(status>=500 || status===408 || [1,2,131000].includes(code??-1))
+    return {accepted:false,code:"PROVIDER_UNAVAILABLE",status:503,retryable:true};
+  return {accepted:false,code:"PROVIDER_REJECTED",status:502,retryable:false};
+}
 /** Stateless transport; never logs tokens, recipients, template variables or Meta errors. */
 export class MetaCloudApiAdapter {
   private readonly endpoint:string;
@@ -160,12 +169,7 @@ export class MetaCloudApiAdapter {
         return {accepted:true,providerMessageId:first.id};
       return {accepted:false,code:"UNKNOWN_OUTCOME",status:502,retryable:false};
     }
-    const code=metaErrorCode(parsed);
-    if(response.status===429 || [4,80007,130429,131056].includes(code??-1))
-      return {accepted:false,code:"RATE_LIMITED",status:503,retryable:true};
-    if(response.status>=500 || response.status===408 || [1,2,131000].includes(code??-1))
-      return {accepted:false,code:"PROVIDER_UNAVAILABLE",status:503,retryable:true};
-    return {accepted:false,code:"PROVIDER_REJECTED",status:502,retryable:false};
+    return classifyMetaFailure(response.status,parsed);
   }
 }
 
