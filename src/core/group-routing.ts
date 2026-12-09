@@ -75,23 +75,29 @@ function groupFromEvent(data:unknown):{
 export interface WebhookExtension {
   events:ReadonlySet<string>;
   handle(data:unknown):Promise<Response>;
+  /** Larger signed bodies (media events carry thumbnails); default 16 KiB. */
+  maxBodyBytes?:number;
+  /** The extension checks the session itself (several registered sessions); default: WAHA_SESSION only. */
+  checksSession?:boolean;
 }
 export async function handleGroupWebhook(
   request:Request,env:GroupEnv,extension?:WebhookExtension
 ):Promise<Response>{
   if(request.method!=="POST")return reply(405,{error:"METHOD_NOT_ALLOWED"});
   if(!env.NOTIFY_DB)return reply(503,{error:"GROUP_REGISTRY_UNAVAILABLE"});
-  if(Number(request.headers.get("content-length")||0)>16384)
+  const maxBytes=extension?.maxBodyBytes??16384;
+  if(Number(request.headers.get("content-length")||0)>maxBytes)
     return reply(413,{error:"BODY_TOO_LARGE"});
   const raw=await request.text();
-  if(new TextEncoder().encode(raw).length>16384)return reply(413,{error:"BODY_TOO_LARGE"});
+  if(new TextEncoder().encode(raw).length>maxBytes)return reply(413,{error:"BODY_TOO_LARGE"});
   if(!await authenticateWebhook(request,env.WAHA_WEBHOOK_HMAC_KEY??"",raw))
     return reply(401,{error:"UNAUTHORIZED"});
   let data:unknown;
   try{data=JSON.parse(raw);}catch{return reply(400,{error:"INVALID_JSON"});}
   const envelope=data&&typeof data==="object"?data as Record<string,unknown>:{};
   if(extension&&typeof envelope.event==="string"&&extension.events.has(envelope.event)){
-    if(env.WAHA_SESSION&&envelope.session!==env.WAHA_SESSION)return reply(400,{error:"UNKNOWN_SESSION"});
+    if(!extension.checksSession&&env.WAHA_SESSION&&envelope.session!==env.WAHA_SESSION)
+      return reply(400,{error:"UNKNOWN_SESSION"});
     return extension.handle(data);
   }
   const group=groupFromEvent(data);

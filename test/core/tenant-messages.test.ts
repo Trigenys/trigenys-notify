@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {handleTenantMessages} from '../../src/core/tenant-messages.js';
+import {handleMetaWebhook} from '../../src/core/tenant-inbound.js';
+import {META_PHONE_ID,NOW,OWNER,asEli,fakeHttp,req,seed,tenantEnv} from '../support/tenant-fixture.js';
+
+const send=async(env:Record<string,unknown>,body:unknown,http:typeof fetch,now=NOW,headers:Record<string,string>=asEli)=>{
+  const res=await handleTenantMessages(req('/v1/messages','POST',body,headers),env as never,http,now);
+  return {status:res.status,body:await res.json() as Record<string,any>};
+};
+const summary={name:'daily_summary',params:{shop:'Boutique Akwa',period:'16/11/2026',count:'14',total:'86 500 FCFA',top_item:'Riz 5 kg'}};
+
+test('WAHA send is direct and an idempotency_key replay never sends twice',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp(()=>Response.json({id:'true_237600000012@c.us_ABC'}));
+    const body={tenant_id:'acct-1',to:OWNER,idempotency_key:'sale-42',text:'Vente enregistrée'};
+    const first=await send(env,body,http);
+    assert.equal(first.status,202);assert.equal(first.body.channel,'waha');
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].url,'https://waha.test/api/sendText');
+    const replay=await send(env,body,http);
+    assert.equal(replay.status,200);assert.equal(replay.body.duplicate,true);
+    assert.equal(calls.length,1);
+    const conflict=await send(env,{...body,text:'autre'},http);
+    assert.equal(conflict.status,409);assert.equal(conflict.body.error.code,'idempotency_conflict');
+  }finally{close();}
+});
+
+test('WAHA renders a template as plain text in the tenant locale',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp(()=>Response.json({id:'x'}));
+    const res=await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'sum-1',template:summary},http);
+    assert.equal(res.status,202);
+    const sent=JSON.parse(String(calls[0].init!.body));
+    assert.match(sent.text,/^Bilan Boutique Akwa — 16\/11\/2026 : 14 vente\(s\), 86 500 FCFA encaissés/);
+  }finally{close();}
+});
+
+test('Meta outside the 24h window requires an approved utility template',async()=>{
+  const {env,close}=tenantEnv({META_CLOUD_PHONE_NUMBER_ID:META_PHONE_ID});
+  try{
+    await seed(env,'meta_cloud');
+    const {http,calls}=fakeHttp(()=>Response.json({messages:[{id:'wamid.OUT'}]}));
+    const text=await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'m-1',text:'Bonjour'},http);
+    assert.equal(text.status,422);assert.equal(text.body.error.code,'template_required');
+    const unapproved=await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'m-2',template:summary},http);
+    assert.equal(unapproved.status,422);assert.equal(unapproved.body.error.code,'template_not_approved');
+    assert.equal(calls.length,0);
+    const approved={...env,NOTIFY_META_APPROVED_TEMPLATES:'notify_daily_summary_v1:fr'};
+    const ok=await send(approved,{tenant_id:'acct-1',to:OWNER,idempotency_key:'m-3',template:summary},http);
+    assert.equal(ok.status,202);assert.equal(ok.body.mode,'template');
+    assert.equal(calls[0].url,`https://graph.facebook.com/v21.0/${META_PHONE_ID}/messages`);
+    const payload=JSON.parse(String(calls[0].init!.body));
+    assert.equal(payload.type,'template');assert.equal(payload.template.name,'notify_daily_summary_v1');
+    assert.equal(payload.template.language.code,'fr');
+  }finally{close();}
+});
+
+test('Meta inside the 24h window sends free text',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env,'meta_cloud');
+    const raw=JSON.stringify({object:'whatsapp_business_account',entry:[{changes:[{field:'messages',value:{metadata:{phone_number_id:META_PHONE_ID},
+      messages:[{id:'wamid.IN',from:OWNER.slice(1),timestamp:String(NOW/1000),type:'text',text:{body:'Bonjour'}}]}}]}]});
+    const sig='sha256='+createHmac('sha256','x'.repeat(32)).update(raw).digest('hex');
+    await handleMetaWebhook(new Request('https://notify.test/v1/meta/webhook',{method:'POST',headers:{'x-hub-signature-256':sig},body:raw}),
+      env as never,fakeHttp().http,NOW);
+    const {http,calls}=fakeHttp(()=>Response.json({messages:[{id:'wamid.OUT'}]}));
+    const res=await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'w-1',text:'Réponse'},http,NOW+3600000);
+    assert.equal(res.status,202);assert.equal(res.body.mode,'text');
+    assert.equal(JSON.parse(String(calls[0].init!.body)).type,'text');
+    const late=await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'w-2',text:'Trop tard'},http,NOW+25*3600000);
+    assert.equal(late.body.error.code,'template_required');
+  }finally{close();}
+});
+
+test('requests are validated and scoped to the caller products',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp();
+    assert.equal((await send(env,{tenant_id:'acct-1',to:'0600',idempotency_key:'k',text:'x'},http)).status,400);
+    assert.equal((await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'k',text:'x',extra:1},http)).status,400);
+    assert.equal((await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'k',text:'x'},http,NOW,{authorization:'Bearer '+'o'.repeat(40)})).status,404);
+    assert.equal((await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'k',text:'x'},http,NOW,{})).status,401);
+    assert.equal(calls.length,0);
+  }finally{close();}
+});

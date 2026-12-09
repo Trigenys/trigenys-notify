@@ -18,9 +18,13 @@ import {dispatchWhatsApp,WHATSAPP_ROUTE} from '../../src/core/whatsapp-dispatch.
 import {handleGroupWebhook,handleGroupAdmin,type NotifyDatabase} from "../../src/core/group-routing.js";
 import {handleStaffAction,cleanupStaffActions,STAFF_ACTION_EVENTS} from '../../src/core/whatsapp-staff-actions.js';
 import {runWahaWatchdog} from "../../src/core/waha-watchdog.js";
+import {handleTenantRegistry} from '../../src/core/tenant-registry.js';
+import {handleWahaInbound,handleMetaWebhook,handleMedia,cleanupInbound,type TenantInboundEnv} from '../../src/core/tenant-inbound.js';
+import {handleTenantMessages,cleanupOutbound} from '../../src/core/tenant-messages.js';
+import {handleTenantSchedules,handleEntitlementEvent,runTenantJobs,type TenantJobsEnv} from '../../src/core/tenant-jobs.js';
 
 type AssetFetcher = { fetch(request: Request): Promise<Response> };
-interface Env extends EmailEnv, WhatsAppDirectEnv, TelegramDispatchEnv, AsyncTelegramEnv {
+interface Env extends EmailEnv, WhatsAppDirectEnv, TelegramDispatchEnv, AsyncTelegramEnv, TenantInboundEnv, TenantJobsEnv {
   NOTIFY_ASYNC_CRITICAL?: QueueProducer;
   NOTIFY_ASYNC_BULK?: QueueProducer;
   ASSETS: AssetFetcher;
@@ -116,8 +120,31 @@ export async function handleRequest(request: Request, env: Env, fetchImpl: typeo
       return new Response(served.body, { status: served.status, headers });
     }
     if (path === "/v1/whatsapp/groups/webhook") {
-      return handleGroupWebhook(request,env,{events:STAFF_ACTION_EVENTS,
+      if(env.NOTIFY_TENANTS_ENABLED!=='true')return handleGroupWebhook(request,env,{events:STAFF_ACTION_EVENTS,
         handle:data=>handleStaffAction(data,env,fetchImpl)});
+      // Tenant platform on: direct messages to a session attached to a product are routed to that
+      // product; everything else keeps the staff path, including its WAHA_SESSION check.
+      return handleGroupWebhook(request,env,{events:STAFF_ACTION_EVENTS,maxBodyBytes:262144,checksSession:true,
+        handle:async data=>{
+          const routed=await handleWahaInbound(data,env,url.origin,fetchImpl);
+          if(routed)return routed;
+          const session=(data as {session?:unknown}|null)?.session;
+          if(env.WAHA_SESSION&&session!==env.WAHA_SESSION)return reply({error:"UNKNOWN_SESSION"},400);
+          return handleStaffAction(data,env,fetchImpl);
+        }});
+    }
+    if (path === "/v1/meta/webhook") return handleMetaWebhook(request,env,fetchImpl);
+    if (path === "/v1/messages") return handleTenantMessages(request,env,fetchImpl);
+    if (path === "/v1/events/entitlement") return handleEntitlementEvent(request,env);
+    if (path.startsWith("/v1/media/")) {
+      if(env.NOTIFY_TENANTS_ENABLED!=='true'||request.method!=='GET')return reply({error:{code:"not_found",message:"not found"}},404);
+      return handleMedia(request,env,path.slice("/v1/media/".length),fetchImpl);
+    }
+    if (path.startsWith("/v1/tenants/") || path.startsWith("/v1/admin/products/") || path.startsWith("/v1/admin/endpoints/")) {
+      const scheduled=await handleTenantSchedules(request,env,path,fetchImpl);
+      if(scheduled)return scheduled;
+      const registry=await handleTenantRegistry(request,env,path);
+      if(registry)return registry;
     }
     if (path === "/v1/whatsapp/groups" || path === "/v1/whatsapp/groups/import" || path === "/v1/whatsapp/groups/sync" || path === "/v1/whatsapp/routes") {
       return handleGroupAdmin(request,env,fetchImpl);
@@ -302,6 +329,15 @@ export default {
     if(env.NOTIFY_DB&&env.NOTIFY_TRANSPORT_BUDGET_ENABLED==='true')context.waitUntil(cleanupTransportAttempts(env.NOTIFY_DB).catch(()=>{
       console.warn('notify.transport_budget_cleanup_unavailable');
     }));
+    if(env.NOTIFY_DB&&env.NOTIFY_TENANTS_ENABLED==='true'){
+      const db=env.NOTIFY_DB;
+      context.waitUntil(runTenantJobs(env,fetch,event.scheduledTime)
+        .then(stats=>{if(stats.created||stats.ran)console.info('notify.tenant_jobs',stats);})
+        .catch(()=>{console.warn('notify.tenant_jobs_unavailable');}));
+      context.waitUntil(Promise.all([cleanupInbound(db),cleanupOutbound(db)]).catch(()=>{
+        console.warn('notify.tenant_cleanup_unavailable');
+      }));
+    }
     // Group sync plus outage alerting on Telegram (see src/core/waha-watchdog.ts).
     context.waitUntil(runWahaWatchdog(env,event.scheduledTime).catch(()=>{
       console.warn('notify.waha_scheduled_discovery_unavailable');
