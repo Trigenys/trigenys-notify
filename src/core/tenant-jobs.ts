@@ -264,15 +264,19 @@ async function runDeadline(env:TenantJobsEnv,job:JobRow,tenant:TenantRow,product
   if(!planKey||!plan)return {state:'failed',error:'renewal_not_configured'};
   const link=await consumerCall(env,product.payments_base_url,product.payments_token_env,'/v1/payment-links',http,{method:'POST',
     requestId:job.job_key,body:{request_id:job.job_key,account_id:tenant.tenant_id,plan:planKey,months:plan.months,
-      amount_xaf:plan.amount_xaf,phone:tenant.notify_to}});
+      ...(plan.amount_xaf===undefined?{}:{amount_xaf:plan.amount_xaf}),phone:tenant.notify_to}});
   if('error' in link)return link.error==='network'?{state:'retry',error:'payments_network'}:{state:'failed',error:'payments_not_configured'};
   if(link.status<200||link.status>=300)
     return transient(link.status)?{state:'retry',error:`payments_http_${link.status}`}:{state:'failed',error:`payments_http_${link.status}`};
   const linkUrl=record(link.data)?.link_url;
   if(typeof linkUrl!=='string'||!/^https:\/\/[^\s]{1,240}$/.test(linkUrl))return {state:'failed',error:'payments_invalid_link'};
+  // The orchestrator's computed amount wins; the configured one is only a fallback for orchestrators that do not echo it.
+  const echoed=record(link.data)?.amount_xaf;
+  const amount=typeof echoed==='number'&&Number.isSafeInteger(echoed)&&echoed>0?echoed:plan.amount_xaf;
+  if(job.kind==='renewal_reminder'&&amount===undefined)return {state:'failed',error:'payments_amount_missing'};
   const endDate=displayDate(Date.parse(payload.ends_at),tenant.locale,scheduleOffsetMs(env));
   const template=job.kind==='renewal_reminder'
-    ?{name:'renewal_reminder' as const,params:{plan:planKey,end_date:endDate,amount:`${groupThousands(plan.amount_xaf)} XAF`,link:linkUrl}}
+    ?{name:'renewal_reminder' as const,params:{plan:planKey,end_date:endDate,amount:`${groupThousands(amount as number)} XAF`,link:linkUrl}}
     :{name:'read_only_notice' as const,params:{end_date:endDate,link:linkUrl}};
   const sent=await sendTenantMessage(env,{tenant_id:tenant.tenant_id,to:tenant.notify_to,idempotency_key:job.job_key,template},null,http,now);
   if(sent.status===200||sent.status===202)return {state:'done'};

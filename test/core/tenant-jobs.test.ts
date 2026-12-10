@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {applyEntitlement,handleEntitlementEvent,handleTenantSchedules,materializeSummaries,runDueJobs,runTenantJobs}
   from '../../src/core/tenant-jobs.js';
-import {NOW,OWNER,asEli,fakeHttp,req,seed,tenantEnv} from '../support/tenant-fixture.js';
+import {NOW,OWNER,PRODUCT,asAdmin,asEli,fakeHttp,registry,req,seed,tenantEnv} from '../support/tenant-fixture.js';
 
 const ENT_SECRET='w'.repeat(40);
 const DAY=86400000;
@@ -102,6 +102,32 @@ test('entitlement webhook is HMAC-signed and the reminder carries a payment link
     const state=sqlite.prepare(`SELECT state FROM notify_jobs WHERE kind='renewal_reminder'`).get() as {state:string};
     assert.equal(state.state,'done');
     assert.equal(await runDueJobs(env as never,env.NOTIFY_DB as never,http,NOW+60000),0);
+  }finally{close();}
+});
+
+test('a priced plan leaves the amount to the payment orchestrator',async()=>{
+  const {env,sqlite,close}=tenantEnv({NOTIFY_ENTITLEMENT_WEBHOOK_SECRET:ENT_SECRET});
+  try{
+    await seed(env);
+    const settings={renewal:{default_plan:'essentiel',plans:{essentiel:{months:1}}}};
+    assert.equal((await registry(env,'/v1/admin/products/eli-commerce','PUT',{...PRODUCT,settings},asAdmin)).status,200);
+    const ends=NOW+5*DAY;
+    assert.equal((await handleEntitlementEvent(entitlement({account_id:'acct-1',state:'reminder',ends_at:new Date(ends).toISOString()}),env as never,NOW)).status,200);
+    const {http,calls}=fakeHttp(url=>url.endsWith('/v1/payment-links')
+      ?Response.json({link_url:'https://pay.test/l/x',reference:'R2',expires_at:'2026-11-30T00:00:00Z',amount_xaf:1500})
+      :Response.json({id:'msg'}));
+    assert.equal(await runDueJobs(env as never,env.NOTIFY_DB as never,http,NOW),1);
+    const sent=JSON.parse(String(calls[0].init!.body));
+    assert.equal('amount_xaf' in sent,false,'no amount sent: the orchestrator computes it');
+    assert.equal(sent.plan,'essentiel');assert.equal(sent.months,1);
+    assert.match(JSON.parse(String(calls[1].init!.body)).text as string,/1 500 XAF/);
+    const {http:mute}=fakeHttp(url=>url.endsWith('/v1/payment-links')?Response.json({link_url:'https://pay.test/l/y'}):Response.json({id:'msg'}));
+    const later=ends+40*DAY;
+    assert.equal((await handleEntitlementEvent(entitlement({account_id:'acct-1',state:'reminder',ends_at:new Date(later).toISOString()},
+      ENT_SECRET,Math.floor((later-5*DAY)/1000)),env as never,later-5*DAY)).status,200);
+    await runDueJobs(env as never,env.NOTIFY_DB as never,mute,later-5*DAY);
+    const row=sqlite.prepare(`SELECT state,last_error FROM notify_jobs WHERE job_key=?`).get(`renewal_reminder:acct-1:${later}`) as {state:string;last_error:string};
+    assert.deepEqual({...row},{state:'failed',last_error:'payments_amount_missing'},'no amount anywhere: fail loudly, never send a blank price');
   }finally{close();}
 });
 
