@@ -3,7 +3,7 @@
  * config/meta-templates/notify-utility-templates.json must stay identical (guarded by a test).
  * WAHA renders the same body as plain text, so both channels say the same thing.
  */
-export type TemplateName='daily_summary'|'stock_alert'|'renewal_reminder'|'read_only_notice';
+export type TemplateName='daily_summary'|'stock_alert'|'renewal_reminder'|'read_only_notice'|'payment_confirmation';
 export type Locale='fr'|'en';
 export interface TemplateDefinition {name:string;params:readonly string[];examples:Record<string,string>;languages:Record<Locale,string>}
 export const UTILITY_TEMPLATES={
@@ -45,6 +45,15 @@ export const UTILITY_TEMPLATES={
       languages:{
         fr:'Votre abonnement a pris fin le {{1}}. Votre compte passe en lecture seule et vos données sont conservées. Pour le réactiver : {{2}}',
         en:'Your subscription ended on {{1}}. Your account is now read-only and your data is kept. To reactivate it: {{2}}'
+      }
+    },
+    payment_confirmation:{
+      name:'notify_payment_confirmation_v1',
+      params:['amount','end_date','reference'],
+      examples:{amount:'3 000 XAF',end_date:'17/01/2027',reference:'PAY-AB12CD'},
+      languages:{
+        fr:'Paiement de {{1}} reçu, merci. Votre abonnement est actif jusqu\'au {{2}}. Référence : {{3}}',
+        en:'Payment of {{1}} received, thank you. Your subscription is active until {{2}}. Reference: {{3}}'
       }
     }
   } satisfies Record<TemplateName,TemplateDefinition>

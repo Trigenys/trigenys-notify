@@ -6,7 +6,7 @@ import {TEMPLATE_NAMES,UTILITY_TEMPLATES,renderTemplate,templateValues} from '..
 test('the reviewable JSON template catalogue and the runtime copy are identical',()=>{
   const file=JSON.parse(readFileSync('config/meta-templates/notify-utility-templates.json','utf8'));
   assert.deepEqual(file,JSON.parse(JSON.stringify(UTILITY_TEMPLATES)));
-  assert.deepEqual([...TEMPLATE_NAMES].sort(),['daily_summary','read_only_notice','renewal_reminder','stock_alert']);
+  assert.deepEqual([...TEMPLATE_NAMES].sort(),['daily_summary','payment_confirmation','read_only_notice','renewal_reminder','stock_alert']);
 });
 
 test('every template has fr and en bodies whose placeholders match its params',()=>{

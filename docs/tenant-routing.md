@@ -16,7 +16,7 @@ Disabled by default: with `NOTIFY_TENANTS_ENABLED` unset or `false` every new ro
 | `notify_inbound_messages` | dedup ledger on `(channel, message_id)` with lease; no body, no phone |
 | `notify_contact_windows` | last inbound per Meta contact (24 h customer-service window) |
 | `notify_outbound_messages` | `/v1/messages` idempotency ledger (request hash, state, replayed response) |
-| `notify_schedules`, `notify_jobs` | synced summary schedules and materialized jobs (summary / renewal_reminder / read_only_notice) |
+| `notify_schedules`, `notify_jobs` | synced summary schedules and materialized jobs (summary / renewal_reminder / read_only_notice / payment_confirmation) |
 
 Phone numbers are never stored in clear in routing tables (HMAC with `NOTIFY_CONTACT_HASH_KEY`) and never logged in full.
 
@@ -69,11 +69,13 @@ Media are exposed through `GET /v1/media/{token}`: signed (`NOTIFY_MEDIA_URL_KEY
 
 ### Entitlement (`POST /v1/events/entitlement`, HMAC like the inbound forward, secret `NOTIFY_ENTITLEMENT_WEBHOOK_SECRET`)
 
-Body `{"account_id","state":"trial|active|reminder|read_only|dormant","ends_at","plan?"}`. Jobs keyed `{kind}:{account_id}:{ends_at_ms}`:
+Body `{"account_id","state":"trial|active|reminder|read_only|dormant","ends_at","plan?","months?","payment_ref?"}`. Jobs keyed `{kind}:{account_id}:{ends_at_ms}`:
 `renewal_reminder` at J-7 (or now if already inside), `read_only_notice` at J0. Replaying the same event is a no-op; a moved `ends_at` cancels the old pending jobs; `dormant` cancels everything.
 At run time the reminder calls `POST {payments_base_url}/v1/payment-links {request_id, account_id, plan, months, amount_xaf?, phone}` → `{link_url, reference, expires_at, amount_xaf?}` and sends the `renewal_reminder` template with `idempotency_key = job_key`.
 
 `amount_xaf` in a renewal plan is optional. When the payment orchestrator owns the plan price (`SUBSCRIPTION_PLANS`), leave it out: Notify then omits it from the payment-link call, and the reminder shows the amount the orchestrator returns. If neither the plan nor the orchestrator response gives an amount, the job fails with `payments_amount_missing` and no message is sent. Deploy the orchestrator with plan prices before removing amounts here; otherwise payment-link calls fail with `400 invalid_amount`. Plan keys must be plans of the orchestrator catalog (`unknown_plan` otherwise); an amount sent here that differs from the catalog is refused (`422 amount_mismatch`), so omit it.
+
+**Payment confirmation.** An event carrying `payment_ref` (`[A-Za-z0-9_.:-]{1,160}`, sent by Entitlement after an `extend`) also creates the job `payment_confirmation:{payment_ref}` with `ON CONFLICT DO NOTHING`, whatever the deadline jobs do: the payment reference is the idempotency key, so a replayed or reordered event never confirms a payment twice. At run time Notify calls `GET {payments_base_url}/v1/payments/{payment_ref}` (same bearer as payment links) → `{request_id, reference, link_url, amount_xaf, expires_at, status}` and sends the `payment_confirmation` template (amount actually paid, `ends_at` confirmed by Entitlement, reference) only when `status` is `paid`. `pending`/`creating` and 5xx/429 are retried; 401, 404 `unknown_reference`, `failed`/`creation_failed` or a missing amount fail the job without sending. Requires migration `0018` (adds the job kind).
 
 ### Scheduler
 
@@ -82,7 +84,7 @@ The existing `*/5 * * * *` cron materializes due summaries (`summary:{tenant}:{s
 
 ## Meta utility templates
 
-Catalogue: [`config/meta-templates/notify-utility-templates.json`](../config/meta-templates/notify-utility-templates.json) (daily_summary, stock_alert, renewal_reminder, read_only_notice; fr/en; Meta names `notify_*_v1`). A test keeps it identical to the runtime copy. Submit them in Meta Business Manager, then list the approved `name:locale` pairs in `NOTIFY_META_APPROVED_TEMPLATES`.
+Catalogue: [`config/meta-templates/notify-utility-templates.json`](../config/meta-templates/notify-utility-templates.json) (daily_summary, stock_alert, renewal_reminder, read_only_notice, payment_confirmation; fr/en; Meta names `notify_*_v1`). A test keeps it identical to the runtime copy. Submit them in Meta Business Manager, then list the approved `name:locale` pairs in `NOTIFY_META_APPROVED_TEMPLATES`.
 
 ## Configuration
 
@@ -141,6 +143,7 @@ Rollback: remove the entry from `WAHA_INSTANCES_JSON` (or the endpoint attachmen
 ## Deployment runbook (not executed — requires explicit approval)
 
 1. `npx wrangler d1 migrations apply <db> --remote` (0017 is additive: new tables only).
+   0018 rebuilds `notify_jobs` to widen its `kind` check, copying every row; apply it **before** the code that emits `payment_confirmation` is deployed, otherwise events with `payment_ref` get a 500 (Entitlement retries them, no message is lost).
 2. `wrangler secret put` each secret above; set vars in `wrangler.production.jsonc`; keep `NOTIFY_TENANTS_ENABLED=false`.
 3. Deploy; verify existing smoke tests.
 4. `PUT` product + endpoints with `?dry_run=1`, then without; `PUT` tenants; attach contacts.
