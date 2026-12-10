@@ -28,12 +28,17 @@ export type InboundType='text'|'image'|'audio';
 export interface InboundMessage {
   channel:TenantChannel;endpoint:string;messageId:string;phone:string;name?:string;
   type:InboundType;text?:string;media?:{ref:string;mime:string};receivedAtMs:number;
+  /** Quoted message: `messageId` has the format of the `provider_message_id` Notify returns for an outbound send. */
+  replyTo?:{messageId:string;text?:string};
 }
 export const INBOUND_LEASE_MS=60000;
 const FORWARD_TIMEOUT_MS=10000;
 const MEDIA_MAX_BYTES=16*1024*1024;
 const MIME=/^(image|audio)\/[a-z0-9.+-]{1,40}(?:;\s*codecs=[a-z0-9.]{1,20})?$/i;
 
+const REPLY_TEXT_MAX=1000;
+// WhatsApp MessageAssociation types HD_VIDEO_DUAL_UPLOAD (5) and HD_IMAGE_DUAL_UPLOAD (10): the HD copy of a media already sent.
+const HD_CHILD=new Set<unknown>([5,10,'HD_VIDEO_DUAL_UPLOAD','HD_IMAGE_DUAL_UPLOAD']);
 const mediaType=(mime:string):InboundType|null=>/^image\//i.test(mime)?'image':/^audio\//i.test(mime)?'audio':null;
 const seconds=(v:unknown,fallback:number)=>{
   const n=typeof v==='number'?v:typeof v==='string'&&/^\d{9,11}$/.test(v)?Number(v):NaN;
@@ -46,7 +51,12 @@ export async function parseWahaInbound(data:unknown,env:TenantInboundEnv,http:ty
   if(!d||!p||d.event!=='message'||typeof d.session!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(d.session))return null;
   if(p.fromMe===true||typeof p.from!=='string'||!/@(c\.us|s\.whatsapp\.net|lid)$/.test(p.from))return null;
   const actor=normalizeActor(p.from);
-  const messageId=wahaMessageKeyId(p.id);
+  const raw=record(record(p._data)?.message);
+  const association=record(record(raw?.messageContextInfo)?.messageAssociation);
+  // The HD child shares its parent's id so the (channel, message_id) claim forwards only the first copy received.
+  const parentId=raw?.associatedChildMessage&&HD_CHILD.has(association?.associationType)
+    ?wahaMessageKeyId(record(association?.parentMessageKey)?.id):undefined;
+  const messageId=parentId??wahaMessageKeyId(p.id);
   if(!actor||!messageId)return null;
   const digits=await resolveActorPhone(env,d.session,actor,http);
   if(!digits)return null;
@@ -62,8 +72,13 @@ export async function parseWahaInbound(data:unknown,env:TenantInboundEnv,http:ty
     if(t&&path&&MIME.test(media.mimetype)){type=t;ref={ref:path,mime:media.mimetype.toLowerCase()};}
   }
   if(type==='text'&&!body)return null; // Unsupported media without caption (video, document, sticker).
+  const quoted=record(p.replyTo);
+  const quotedId=wahaMessageKeyId(quoted?.id)
+    ??wahaMessageKeyId(record(record(raw?.extendedTextMessage)?.contextInfo)?.stanzaId);
+  const quotedText=typeof quoted?.body==='string'&&quoted.body?quoted.body.slice(0,REPLY_TEXT_MAX):undefined;
   return {channel:'waha',endpoint:d.session,messageId,phone:'+'+digits,...(name?{name}:{}),type,
-    ...(body?{text:body}:{}),...(ref?{media:ref}:{}),receivedAtMs:seconds(p.timestamp,now)};
+    ...(body?{text:body}:{}),...(ref?{media:ref}:{}),receivedAtMs:seconds(p.timestamp,now),
+    ...(quotedId?{replyTo:{messageId:quotedId,...(quotedText?{text:quotedText}:{})}}:{})};
 }
 
 /** Meta Cloud API `messages` change value: one entry per message. Statuses are ignored. */
@@ -86,7 +101,9 @@ export function parseMetaInbound(data:unknown,now=Date.now()):InboundMessage[] {
         const contact=contacts.find(x=>x?.wa_id===m.from);
         const n=record(contact?.profile)?.name;
         const name=typeof n==='string'&&n.length<=100?n:undefined;
-        const base={channel:'meta_cloud' as const,endpoint:phoneId,messageId:m.id,phone,...(name?{name}:{}),receivedAtMs:seconds(m.timestamp,now)};
+        const quotedId=record(m.context)?.id;
+        const base={channel:'meta_cloud' as const,endpoint:phoneId,messageId:m.id,phone,...(name?{name}:{}),receivedAtMs:seconds(m.timestamp,now),
+          ...(typeof quotedId==='string'&&quotedId.length>0&&quotedId.length<=200?{replyTo:{messageId:quotedId}}:{})};
         if(m.type==='text'&&typeof record(m.text)?.body==='string'){
           out.push({...base,type:'text',text:(record(m.text)!.body as string).slice(0,4096)});continue;
         }
@@ -184,6 +201,7 @@ export async function inboundBody(env:TenantInboundEnv,origin:string,m:InboundMe
   const type=media?m.type:'text';
   return {tenant_id:tenantId,channel:m.channel,message_id:m.messageId,from:{phone:m.phone,...(m.name?{name:m.name}:{})},
     type,...(m.text!==undefined?{text:m.text}:{}),...(media?{media_url:media,media_mime:m.media!.mime}:{}),
+    ...(m.replyTo?{reply_to:{message_id:m.replyTo.messageId,...(m.replyTo.text!==undefined?{text:m.replyTo.text}:{})}}:{}),
     received_at:localIso(m.receivedAtMs)};
 }
 
