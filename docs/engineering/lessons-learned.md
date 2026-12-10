@@ -132,3 +132,10 @@ Before risky work that resembles a known incident, search this file first.
 - Cause: WhatsApp sends an HD photo as a standard message followed ~1 s later by an HD copy (`associatedChildMessage`, `messageAssociation` type 10) with its own key id, so the `(channel, message_id)` dedup saw two messages. The quote (`replyTo` / Meta `context.id`) was not part of the inbound contract, so it was dropped.
 - Resolution: the HD copy takes its parent's key id (first copy received wins, no buffering); the forward carries an optional `reply_to{message_id,text?}` whose id has the outbound `provider_message_id` format.
 - Prevention: `test/core/tenant-inbound.test.ts` covers both arrival orders and quotes on WAHA (`replyTo`, raw `stanzaId`) and Meta. Dedup must key on the provider's logical message, not on the transport envelope: check provider linkage fields (association, edits, reactions) before adding a new inbound type.
+
+## 2026-12-10 — A platform 404 must never erase a consumer's schedule
+
+- Context: during the Commerce recette, `POST /v1/jobs/schedules/sync` reported `unchanged` for the only shop, yet `notify_schedules` stayed empty while Commerce served the schedule (200) from outside. No summary was ever armed by Notify in production.
+- Cause: the production Worker lacked the `global_fetch_strictly_public` compatibility flag, so its `fetch` to another Worker's `workers.dev` on the same account failed with a Cloudflare 1042 page (404). `syncSchedule` treated any 404 as "shop unknown" and deleted the schedule, so a routing fault silently erased data.
+- Resolution: the flag is enabled in `wrangler.production.jsonc`; only a 404 `{"error":{"code":"shop_not_found"}}` removes a schedule, any other 404 answers `502 upstream_unreadable` without writing.
+- Prevention: `test/core/tenant-jobs.test.ts` checks that an HTML 404 and a JSON 404 with another code keep the row, and that `shop_not_found` removes it. A destructive branch driven by an upstream status must require the upstream's own error code, never the bare status.
