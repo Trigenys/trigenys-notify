@@ -66,7 +66,8 @@ export async function sendWahaText(target:WahaTextTarget,text:string,http:typeof
       headers:{...target.headers,"content-type":"application/json","accept":"application/json","X-Api-Key":target.apiKey},
       body:JSON.stringify({session:target.session,chatId:target.chatId,text,linkPreview:false,
         ...(replyTo?{reply_to:replyTo}:{})}),
-      signal:AbortSignal.timeout(25000)
+      // A redirect would carry X-Api-Key and Access headers to another origin.
+      signal:AbortSignal.timeout(25000),redirect:"manual"
     });
     const outcome=result(response.status);
     if(!outcome.accepted)return outcome;

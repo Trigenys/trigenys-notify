@@ -201,7 +201,7 @@ export async function resolveActorPhone(env:StaffActionEnv,session:string,actor:
   try{
     const url=new URL(`/api/${session}/lids/${encodeURIComponent(actor)}`,httpsOrigin(waha.baseUrl));
     const response=await fetchImpl(url.href,{headers:{accept:'application/json',...wahaAuthHeaders(waha)},
-      signal:AbortSignal.timeout(LID_LOOKUP_TIMEOUT_MS)});
+      signal:AbortSignal.timeout(LID_LOOKUP_TIMEOUT_MS),redirect:'manual'});
     if(!response.ok)return undefined;
     const pn=normalizeActor(record(await response.json())?.pn);
     const digits=pn?.endsWith('@c.us')?pn.slice(0,-'@c.us'.length):undefined;
