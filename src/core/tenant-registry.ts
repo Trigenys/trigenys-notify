@@ -11,7 +11,8 @@ import {
 
 export type TenantChannel='waha'|'meta_cloud';
 export const CHANNELS:readonly TenantChannel[]=['waha','meta_cloud'];
-export interface RenewalPlan {months:number;amount_xaf:number}
+/** amount_xaf is optional: the payment orchestrator owns plan prices and computes it when omitted. */
+export interface RenewalPlan {months:number;amount_xaf?:number}
 export interface ProductSettings {
   renewal?:{default_plan:string;plans:Record<string,RenewalPlan>};
   summaries?:{day?:boolean;week?:string;month?:string};
@@ -43,8 +44,8 @@ export function parseSettings(value:unknown):ProductSettings|null {
     for(const [name,v] of Object.entries(plans)){
       const p=record(v);
       if(!PLAN.test(name)||!p||!Number.isInteger(p.months)||(p.months as number)<1||(p.months as number)>24||
-        !Number.isInteger(p.amount_xaf)||(p.amount_xaf as number)<1||(p.amount_xaf as number)>10_000_000)return null;
-      parsed[name]={months:p.months as number,amount_xaf:p.amount_xaf as number};
+        (p.amount_xaf!==undefined&&(!Number.isInteger(p.amount_xaf)||(p.amount_xaf as number)<1||(p.amount_xaf as number)>10_000_000)))return null;
+      parsed[name]=p.amount_xaf===undefined?{months:p.months as number}:{months:p.months as number,amount_xaf:p.amount_xaf as number};
     }
     out.renewal={default_plan:r.default_plan,plans:parsed};
   }
@@ -111,7 +112,7 @@ export function parseProduct(product:string,input:unknown):{row:ProductRow}|{err
   if(b.unattached_sender!==undefined&&!['drop','forward'].includes(b.unattached_sender as string))return {error:'unattached_sender must be drop or forward'};
   if(row.inbound_url&&!row.inbound_secret_env)return {error:'inbound_url requires inbound_secret_env'};
   const settings=b.settings===undefined?{}:parseSettings(b.settings);
-  if(!settings)return {error:'settings is invalid (renewal.plans{months,amount_xaf}, summaries.week|month HH:MM, window_hours 1-24)'};
+  if(!settings)return {error:'settings is invalid (renewal.plans{months,amount_xaf?}, summaries.week|month HH:MM, window_hours 1-24)'};
   row.settings_json=canonical(settings);
   return {row};
 }

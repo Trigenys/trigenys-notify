@@ -71,7 +71,9 @@ Media are exposed through `GET /v1/media/{token}`: signed (`NOTIFY_MEDIA_URL_KEY
 
 Body `{"account_id","state":"trial|active|reminder|read_only|dormant","ends_at","plan?"}`. Jobs keyed `{kind}:{account_id}:{ends_at_ms}`:
 `renewal_reminder` at J-7 (or now if already inside), `read_only_notice` at J0. Replaying the same event is a no-op; a moved `ends_at` cancels the old pending jobs; `dormant` cancels everything.
-At run time the reminder calls `POST {payments_base_url}/v1/payment-links {request_id, account_id, plan, months, amount_xaf, phone}` → `{link_url, reference, expires_at}` and sends the `renewal_reminder` template with `idempotency_key = job_key`.
+At run time the reminder calls `POST {payments_base_url}/v1/payment-links {request_id, account_id, plan, months, amount_xaf?, phone}` → `{link_url, reference, expires_at, amount_xaf?}` and sends the `renewal_reminder` template with `idempotency_key = job_key`.
+
+`amount_xaf` in a renewal plan is optional. When the payment orchestrator owns the plan price (`SUBSCRIPTION_PLANS`), leave it out: Notify then omits it from the payment-link call, and the reminder shows the amount the orchestrator returns. If neither the plan nor the orchestrator response gives an amount, the job fails with `payments_amount_missing` and no message is sent. Deploy the orchestrator with plan prices before removing amounts here; otherwise payment-link calls fail with `400 invalid_amount`.
 
 ### Scheduler
 
