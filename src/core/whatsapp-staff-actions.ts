@@ -10,7 +10,7 @@
  * (no chat id, no phone number), free text is not relayed, and logs carry only project, gesture
  * and outcome codes.
  */
-import {wahaInstanceFor} from './waha-instances.js';
+import {wahaAuthHeaders,wahaInstanceFor} from './waha-instances.js';
 import {httpsOrigin,sendWahaText,type WahaTextTarget} from './channels.js';
 import {groupIdPattern,type NotifyDatabase} from './group-routing.js';
 import {wahaMessageKeyId} from './waha-message-id.js';
@@ -200,7 +200,7 @@ export async function resolveActorPhone(env:StaffActionEnv,session:string,actor:
   if(!waha.baseUrl||!waha.apiKey)return undefined;
   try{
     const url=new URL(`/api/${session}/lids/${encodeURIComponent(actor)}`,httpsOrigin(waha.baseUrl));
-    const response=await fetchImpl(url.href,{headers:{accept:'application/json','X-Api-Key':waha.apiKey},
+    const response=await fetchImpl(url.href,{headers:{accept:'application/json',...wahaAuthHeaders(waha)},
       signal:AbortSignal.timeout(LID_LOOKUP_TIMEOUT_MS)});
     if(!response.ok)return undefined;
     const pn=normalizeActor(record(await response.json())?.pn);

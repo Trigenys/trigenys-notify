@@ -38,7 +38,9 @@ export function renderStaffMessage(message:SafeStaffMessage):string {
 }
 export interface WahaConfig {baseUrl:string;apiKey:string;session:string;groupChatId:string;}
 /** Transport settings shared by group and individual WAHA deliveries. */
-export interface WahaTextTarget {baseUrl:string;apiKey:string;session:string;chatId:string;}
+export interface WahaTextTarget {baseUrl:string;apiKey:string;session:string;chatId:string;
+  /** Extra headers of a non-default WAHA instance (Cloudflare Access); absent = historical request. */
+  headers?:Readonly<Record<string,string>>;}
 export const WAHA_GROUP_CHAT_PATTERN=/^[0-9-]+@g\.us$/;
 export const WAHA_INDIVIDUAL_CHAT_PATTERN=/^[1-9][0-9]{7,14}@c\.us$/;
 /** Builds the sendText endpoint once; a chat id that matches neither pattern is refused. */
@@ -61,7 +63,7 @@ export async function sendWahaText(target:WahaTextTarget,text:string,http:typeof
     // Calling it as this.http(...) causes an immediate TypeError: Illegal invocation.
     const response=await http(endpoint,{
       method:"POST",
-      headers:{"content-type":"application/json","accept":"application/json","X-Api-Key":target.apiKey},
+      headers:{...target.headers,"content-type":"application/json","accept":"application/json","X-Api-Key":target.apiKey},
       body:JSON.stringify({session:target.session,chatId:target.chatId,text,linkPreview:false,
         ...(replyTo?{reply_to:replyTo}:{})}),
       signal:AbortSignal.timeout(25000)

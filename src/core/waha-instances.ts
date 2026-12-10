@@ -7,8 +7,12 @@
  * hold its API key and webhook HMAC key (names only, never values):
  *
  *   [{"name":"bot","base_url":"https://waha-bot.example","api_key_env":"WAHA_BOT_API_KEY",
- *     "webhook_hmac_env":"WAHA_BOT_WEBHOOK_HMAC_KEY","sessions":["benskin-bot"]}]
+ *     "webhook_hmac_env":"WAHA_BOT_WEBHOOK_HMAC_KEY","sessions":["benskin-bot"],
+ *     "access_client_id_env":"WAHA_BOT_ACCESS_CLIENT_ID","access_client_secret_env":"WAHA_BOT_ACCESS_CLIENT_SECRET"}]
  *
+ * The optional access_* names add Cloudflare Access service-token headers to every call to that
+ * instance, on top of its native X-Api-Key. Declared but unresolved, the instance has no API key
+ * (calls are refused as not configured) rather than calling without Access credentials.
  * A session belongs to exactly one instance: the default session and sessions already claimed
  * by an earlier entry are ignored, and an invalid document declares no extra instance (fail closed).
  */
@@ -18,6 +22,8 @@ export interface WahaInstance {
   baseUrl?:string;
   apiKey?:string;
   hmacKey?:string;
+  /** Extra request headers (Cloudflare Access service token); empty for the default instance. */
+  headers:Readonly<Record<string,string>>;
   /** Sessions owned by an extra instance; empty for the default instance (it serves every other session). */
   sessions:ReadonlySet<string>;
 }
@@ -35,7 +41,7 @@ const secret=(env:Env,name:unknown)=>typeof name==='string'&&SECRET_NAME.test(na
 
 export function defaultWahaInstance(env:Env):WahaInstance {
   return {name:'default',isDefault:true,baseUrl:read(env,'WAHA_BASE_URL'),apiKey:read(env,'WAHA_API_KEY'),
-    hmacKey:read(env,'WAHA_WEBHOOK_HMAC_KEY'),sessions:new Set()};
+    hmacKey:read(env,'WAHA_WEBHOOK_HMAC_KEY'),headers:{},sessions:new Set()};
 }
 
 export function extraWahaInstances(env:Env):WahaInstance[] {
@@ -53,11 +59,18 @@ export function extraWahaInstances(env:Env):WahaInstance[] {
     if(!sessions.size)continue;
     sessions.forEach(s=>claimed.add(s));
     names.add(c.name);
-    out.push({name:c.name,isDefault:false,baseUrl:c.base_url,apiKey:secret(env,c.api_key_env),
-      hmacKey:secret(env,c.webhook_hmac_env),sessions});
+    const accessDeclared=c.access_client_id_env!==undefined||c.access_client_secret_env!==undefined;
+    const id=secret(env,c.access_client_id_env),key=secret(env,c.access_client_secret_env);
+    const headers:Record<string,string>=id&&key?{'CF-Access-Client-Id':id,'CF-Access-Client-Secret':key}:{};
+    out.push({name:c.name,isDefault:false,baseUrl:c.base_url,
+      apiKey:accessDeclared&&!(id&&key)?undefined:secret(env,c.api_key_env),
+      hmacKey:secret(env,c.webhook_hmac_env),headers,sessions});
   }
   return out;
 }
+
+/** Authentication headers for every call to an instance: native WAHA key plus any Access token. */
+export const wahaAuthHeaders=(i:WahaInstance):Record<string,string>=>({...i.headers,'X-Api-Key':i.apiKey??''});
 
 /** Instance that owns a session: an extra instance that lists it, otherwise the default one. */
 export function wahaInstanceFor(env:Env,session:string):WahaInstance {

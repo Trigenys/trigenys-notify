@@ -5,7 +5,7 @@
  * different body → 409. A Meta transport failure is UNCERTAIN (no provider idempotency):
  * it is never re-sent automatically.
  */
-import {wahaInstanceFor} from './waha-instances.js';
+import {wahaAuthHeaders,wahaInstanceFor} from './waha-instances.js';
 import type {NotifyDatabase} from './group-routing.js';
 import {
   E164,PRODUCT,authenticateCaller,contactHash,enabled,fail,json,maskPhone,readBody,record,
@@ -142,13 +142,13 @@ async function sendWaha(env:TenantMessagesEnv,db:NotifyDatabase,tenant:TenantRow
   if(!reservation.allowed)return failed('retry',429,'rate_limited','WhatsApp send budget exhausted; retry later',60);
   try{
     const chatId=req.to.slice(1)+'@c.us';
-    const target={baseUrl:waha.baseUrl,apiKey:waha.apiKey,session,chatId};
+    const target={baseUrl:waha.baseUrl,apiKey:waha.apiKey,session,chatId,headers:waha.headers};
     const image=env.WAHA_SEND_MEDIA==='true'&&req.media?.mime.startsWith('image/');
     if(image){
       const endpoint=new URL('/api/sendImage',httpsOrigin(waha.baseUrl)).href;
       try{
         const response=await http(endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(25000),
-          headers:{'content-type':'application/json',accept:'application/json','X-Api-Key':waha.apiKey},
+          headers:{'content-type':'application/json',accept:'application/json',...wahaAuthHeaders(waha)},
           body:JSON.stringify({session,chatId,file:{url:req.media!.url,mimetype:req.media!.mime},
             caption:(req.media!.caption??req.text??'').slice(0,1024)})});
         if(response.ok)return accepted('waha','media',await wahaResponseMessageId(response)??undefined);
