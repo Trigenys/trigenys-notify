@@ -61,10 +61,12 @@ Each inbound message is claimed once on `(channel, message_id)` and forwarded:
 ```
 POST {inbound_url}
 X-Timestamp: <unix s>   X-Signature: sha256=hex(HMAC(secret, ts + "." + raw))   X-Request-Id: inbound:{channel}:{message_id}
-{"message_id","channel","tenant_id"|null,"from":{"phone","name?"},"type":"text|image|audio","text?","media_url?","media_mime?","received_at"}
+{"message_id","channel","tenant_id"|null,"from":{"phone","name?"},"type":"text|image|audio","text?","media_url?","media_mime?","reply_to?":{"message_id","text?"},"received_at"}
 ```
 
 A non-2xx/timeout answer marks the claim `failed` and Notify answers 503 so the provider retries; a duplicate is never forwarded twice. `received_at` is local time (`NOTIFY_SCHEDULE_UTC_OFFSET`, default `+01:00`).
+`reply_to` (optional, absent when the message quotes nothing) identifies the quoted message: `message_id` has exactly the format of the `provider_message_id` Notify returns for an outbound send (WAHA: the WhatsApp key id, e.g. `3EB0…`; Meta: the `wamid.…`), so a product can match it against its own sent messages. `text` is the quoted text (WAHA only, at most 1000 characters).
+WhatsApp HD photos and videos arrive as two messages (standard copy, then an HD copy linked by `messageAssociation` HD_IMAGE/HD_VIDEO_DUAL_UPLOAD). The HD copy carries its parent's `message_id`, so only the first copy received is forwarded (in practice the standard one); the other is a duplicate.
 Media are exposed through `GET /v1/media/{token}`: signed (`NOTIFY_MEDIA_URL_KEY`), expiring (`NOTIFY_MEDIA_URL_TTL_S`, default 3600 s), proxied from the provider; the provider URL is never disclosed.
 
 ### Entitlement (`POST /v1/events/entitlement`, HMAC like the inbound forward, secret `NOTIFY_ENTITLEMENT_WEBHOOK_SECRET`)

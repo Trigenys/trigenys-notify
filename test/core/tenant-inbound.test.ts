@@ -122,3 +122,58 @@ test('media are exposed through a signed, expiring Notify URL, never the provide
     assert.equal(media.calls[0].url,'https://graph.facebook.com/v21.0/4455667788');
   }finally{close();}
 });
+
+const wahaEvent=(id:string,extra:Record<string,unknown>={})=>({event:'message',session:WAHA_SESSION,payload:{id,from:OWNER.slice(1)+'@c.us',
+  fromMe:false,body:'',timestamp:NOW/1000,hasMedia:true,media:{url:'http://waha:3000/api/files/s/a.jpeg',mimetype:'image/jpeg'},...extra}});
+const hdChild=(parentId:string)=>({_data:{message:{
+  messageContextInfo:{messageAssociation:{associationType:10,parentMessageKey:{remoteJid:OWNER.slice(1)+'@s.whatsapp.net',fromMe:false,id:parentId}}},
+  associatedChildMessage:{message:{imageMessage:{mimetype:'image/jpeg',contextInfo:{pairedMediaType:4}}}}}}});
+
+test('WAHA HD photo: the HD child shares its parent id, so only the first copy received is forwarded',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp();
+    await handleWahaInbound(wahaEvent('false_237600000012@c.us_3EB0PARENT0001'),env as never,'https://notify.test',http,NOW);
+    await handleWahaInbound(wahaEvent('false_237600000012@c.us_3EB0CHILD00001',hdChild('3EB0PARENT0001')),env as never,'https://notify.test',http,NOW+1000);
+    assert.equal(calls.length,1,'the HD child is a duplicate of its parent');
+    assert.equal(JSON.parse(String(calls[0].init!.body)).message_id,'3EB0PARENT0001');
+    const other=fakeHttp();
+    await handleWahaInbound(wahaEvent('false_237600000012@c.us_3EB0CHILD00002',hdChild('3EB0PARENT0002')),env as never,'https://notify.test',other.http,NOW);
+    await handleWahaInbound(wahaEvent('false_237600000012@c.us_3EB0PARENT0002'),env as never,'https://notify.test',other.http,NOW+1000);
+    assert.equal(other.calls.length,1,'child first: the parent is then the duplicate');
+    assert.equal(JSON.parse(String(other.calls[0].init!.body)).message_id,'3EB0PARENT0002');
+  }finally{close();}
+});
+
+test('WAHA quoted reply: reply_to carries the quoted provider id and its text (<=1000), absent otherwise',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp();
+    const text=(id:string,extra:Record<string,unknown>)=>wahaEvent(id,{body:'Et pour le riz ?',hasMedia:false,media:null,...extra});
+    await handleWahaInbound(text('false_237600000012@c.us_3EB0QUOTE00001',{replyTo:{id:'3EB02EEF0080B3AD3B5AE3',body:'x'.repeat(1500)}}),
+      env as never,'https://notify.test',http,NOW);
+    await handleWahaInbound(text('false_237600000012@c.us_3EB0QUOTE00002',{_data:{message:{extendedTextMessage:{text:'Et pour le riz ?',
+      contextInfo:{stanzaId:'3EB0E101EB0D11223344',participant:'x@s.whatsapp.net'}}}}}),env as never,'https://notify.test',http,NOW);
+    await handleWahaInbound(text('false_237600000012@c.us_3EB0QUOTE00003',{}),env as never,'https://notify.test',http,NOW);
+    const [quoted,raw,plain]=calls.map(c=>JSON.parse(String(c.init!.body)));
+    assert.deepEqual(quoted.reply_to,{message_id:'3EB02EEF0080B3AD3B5AE3',text:'x'.repeat(1000)});
+    assert.deepEqual(raw.reply_to,{message_id:'3EB0E101EB0D11223344'},'fallback on the raw stanzaId, no quoted text');
+    assert.equal('reply_to' in plain,false,'no quote, no field: existing consumers are unchanged');
+  }finally{close();}
+});
+
+test('Meta quoted reply: context.id (wamid, as returned on outbound sends) becomes reply_to.message_id',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env,'meta_cloud');
+    const {http,calls}=fakeHttp();
+    await handleMetaWebhook(metaRequest(metaBody('wamid.R1',OWNER.slice(1),{type:'text',text:{body:'Oui'},
+      context:{from:'237600000000',id:'wamid.OUT1'}})),env as never,http,NOW);
+    await handleMetaWebhook(metaRequest(metaBody('wamid.R2')),env as never,http,NOW);
+    const [quoted,plain]=calls.map(c=>JSON.parse(String(c.init!.body)));
+    assert.deepEqual(quoted.reply_to,{message_id:'wamid.OUT1'});
+    assert.equal('reply_to' in plain,false);
+  }finally{close();}
+});

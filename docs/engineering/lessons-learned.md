@@ -125,3 +125,10 @@ Before risky work that resembles a known incident, search this file first.
 - Cause: `sendWahaText` and the `@lid` lookup used the default `redirect: follow`. Fetch removes only `Authorization` on a cross-origin redirect. It keeps `X-Api-Key` and `CF-Access-Client-*`, so a 3xx could send them to another origin. The media proxy, `sendImage`, group discovery and the watchdog already used `redirect: 'manual'`, so the rule was applied call by call and not enforced.
 - Resolution: both calls now use `redirect: 'manual'`. A 3xx is a non-retryable rejection for a send and gives no phone for a lookup.
 - Prevention: `test/core/waha-instances.test.ts` asserts `redirect: 'manual'` on both calls and checks that a 302 to another origin is never requested. Any new outbound call that carries credentials must set `redirect: 'manual'` and add the same assertion.
+
+## 2026-12-10 — One WhatsApp media can arrive as two provider messages
+
+- Context: during the Eli recette on WAHA, an HD photo produced two identical replies, and replies quoting an earlier message lost their context. Inbound and outbound ledgers showed one forward per inbound message and no retry: Notify behaved as designed on wrong identities.
+- Cause: WhatsApp sends an HD photo as a standard message followed ~1 s later by an HD copy (`associatedChildMessage`, `messageAssociation` type 10) with its own key id, so the `(channel, message_id)` dedup saw two messages. The quote (`replyTo` / Meta `context.id`) was not part of the inbound contract, so it was dropped.
+- Resolution: the HD copy takes its parent's key id (first copy received wins, no buffering); the forward carries an optional `reply_to{message_id,text?}` whose id has the outbound `provider_message_id` format.
+- Prevention: `test/core/tenant-inbound.test.ts` covers both arrival orders and quotes on WAHA (`replyTo`, raw `stanzaId`) and Meta. Dedup must key on the provider's logical message, not on the transport envelope: check provider linkage fields (association, edits, reactions) before adding a new inbound type.
