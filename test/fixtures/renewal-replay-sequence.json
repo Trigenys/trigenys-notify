@@ -1,0 +1,10 @@
+{
+  "description": "Webhook bodies emitted by entitlement for: trial creation, renewal A, renewal B, then a late replay of A after B. Shared with the consumer's test: the replay is older than the current due date and must neither lower ends_at nor re-send the confirmation.",
+  "current_ends_at_after_B": "2027-03-09T09:00:00+01:00",
+  "events": [
+    { "account_id": "acc_1", "ends_at": "2027-01-09T09:00:00+01:00", "state": "trial" },
+    { "account_id": "acc_1", "ends_at": "2027-02-09T09:00:00+01:00", "months": 1, "payment_ref": "CP-A", "plan": "essentiel", "state": "active" },
+    { "account_id": "acc_1", "ends_at": "2027-03-09T09:00:00+01:00", "months": 1, "payment_ref": "CP-B", "plan": "essentiel", "state": "active" },
+    { "account_id": "acc_1", "ends_at": "2027-02-09T09:00:00+01:00", "months": 1, "payment_ref": "CP-A", "plan": "essentiel", "state": "active" }
+  ]
+}

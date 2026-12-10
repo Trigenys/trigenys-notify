@@ -2,7 +2,8 @@
  * Durable tenant jobs driven by the Worker cron (contract §4-§5):
  *  - periodic summaries per subject (shop): Notify only decides WHEN; the consumer product computes and
  *    sends the summary when called on POST {jobs_base_url}/v1/jobs/summary;
- *  - entitlement deadlines: J-7 renewal_reminder and J0 read_only_notice, each with a payment link.
+ *  - entitlement deadlines: J-7 renewal_reminder and J0 read_only_notice, each with a payment link;
+ *  - payment_confirmation once per payment reference, with the amount read back from the payment orchestrator.
  * Every job has a business key (job_key) inserted once: a period or a deadline is never run twice.
  */
 import type {NotifyDatabase} from './group-routing.js';
@@ -18,7 +19,7 @@ export interface TenantJobsEnv extends TenantMessagesEnv {
   /** Local offset of schedules, `+01:00` (Africa/Douala, no DST) by default. */
   NOTIFY_SCHEDULE_UTC_OFFSET?:string;
 }
-export type JobKind='summary'|'renewal_reminder'|'read_only_notice';
+export type JobKind='summary'|'renewal_reminder'|'read_only_notice'|'payment_confirmation';
 type JobRow={job_key:string;tenant_id:string;kind:JobKind;due_at_ms:number;payload_json:string;state:string;attempts:number;lease_until_ms:number};
 type Outcome={state:'done'|'retry'|'failed';error?:string};
 
@@ -174,7 +175,8 @@ async function refreshStaleSchedules(env:TenantJobsEnv,db:NotifyDatabase,http:ty
 }
 
 // --- Entitlement deadlines ---------------------------------------------------------------
-export interface EntitlementEvent {account_id:string;state:string;ends_at:string;plan?:string}
+export interface EntitlementEvent {account_id:string;state:string;ends_at:string;plan?:string;payment_ref?:string}
+const PAYMENT_REF=/^[A-Za-z0-9_.:-]{1,160}$/;
 export function parseEntitlement(value:unknown):{event:EntitlementEvent;endsAtMs:number}|{error:string} {
   const v=record(value);
   if(!v)return {error:'body must be a JSON object'};
@@ -183,7 +185,9 @@ export function parseEntitlement(value:unknown):{event:EntitlementEvent;endsAtMs
   const endsAtMs=typeof v.ends_at==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(v.ends_at)?Date.parse(v.ends_at):NaN;
   if(!Number.isFinite(endsAtMs))return {error:'ends_at must be an ISO 8601 date-time'};
   if(v.plan!==undefined&&(typeof v.plan!=='string'||!/^[a-z][a-z0-9_-]{1,30}$/.test(v.plan)))return {error:'plan is invalid'};
-  return {event:{account_id:v.account_id,state:v.state,ends_at:new Date(endsAtMs).toISOString(),...(v.plan?{plan:v.plan as string}:{})},endsAtMs};
+  if(v.payment_ref!==undefined&&(typeof v.payment_ref!=='string'||!PAYMENT_REF.test(v.payment_ref)))return {error:'payment_ref is invalid'};
+  return {event:{account_id:v.account_id,state:v.state,ends_at:new Date(endsAtMs).toISOString(),...(v.plan?{plan:v.plan as string}:{}),
+    ...(v.payment_ref?{payment_ref:v.payment_ref as string}:{})},endsAtMs};
 }
 
 /**
@@ -194,12 +198,19 @@ export function parseEntitlement(value:unknown):{event:EntitlementEvent;endsAtMs
 export async function applyEntitlement(db:NotifyDatabase,event:EntitlementEvent,endsAtMs:number,now=Date.now()) {
   const tenant=event.account_id;
   const wanted:{key:string;kind:JobKind;due:number}[]=[];
-  if(event.state!=='dormant'){
+  // A payment only extends: a late replay older than the current deadline must neither cancel the
+  // current reminders nor revive old ones. The current deadline is the latest one still owning a
+  // non-cancelled reminder job (job_key = kind:tenant:endsAtMs). Events without payment_ref may shorten.
+  const current=event.payment_ref?await db.prepare(`SELECT MAX(CAST(substr(job_key,length(kind)+length(tenant_id)+3) AS INTEGER)) AS ms
+    FROM notify_jobs WHERE tenant_id=?1 AND kind IN ('renewal_reminder','read_only_notice') AND state<>'cancelled'`)
+    .bind(tenant).first<{ms:number|null}>():null;
+  const stale=current?.ms!=null&&endsAtMs<current.ms;
+  if(!stale&&event.state!=='dormant'){
     if(endsAtMs>now)wanted.push({key:`renewal_reminder:${tenant}:${endsAtMs}`,kind:'renewal_reminder',due:Math.max(now,endsAtMs-7*DAY_MS)});
     if(now-endsAtMs<=7*DAY_MS)wanted.push({key:`read_only_notice:${tenant}:${endsAtMs}`,kind:'read_only_notice',due:Math.max(now,endsAtMs)});
   }
   const keep=wanted.map(w=>w.key);
-  const cancelled=await db.prepare(`UPDATE notify_jobs SET state='cancelled',updated_at_ms=?1 WHERE tenant_id=?2
+  const cancelled=stale?{results:[]}:await db.prepare(`UPDATE notify_jobs SET state='cancelled',updated_at_ms=?1 WHERE tenant_id=?2
     AND kind IN ('renewal_reminder','read_only_notice') AND state='pending' AND job_key NOT IN (SELECT value FROM json_each(?3))
     RETURNING job_key`).bind(now,tenant,JSON.stringify(keep)).all<{job_key:string}>();
   const scheduled:string[]=[];
@@ -214,7 +225,16 @@ export async function applyEntitlement(db:NotifyDatabase,event:EntitlementEvent,
       RETURNING job_key`).bind(w.key,tenant,w.kind,w.due,payload,now).first<{job_key:string}>();
     if(row)scheduled.push(w.key);
   }
-  return {jobs:keep,scheduled,cancelled:(cancelled.results??[]).length};
+  // The payment reference is the idempotency key: one confirmation per payment, whatever the replays.
+  if(event.payment_ref){
+    const key=`payment_confirmation:${event.payment_ref}`;
+    const row=await db.prepare(`INSERT INTO notify_jobs(job_key,tenant_id,kind,due_at_ms,payload_json,state,attempts,lease_until_ms,
+        created_at_ms,updated_at_ms) VALUES(?1,?2,'payment_confirmation',?3,?4,'pending',0,0,?3,?3)
+      ON CONFLICT(job_key) DO NOTHING RETURNING job_key`)
+      .bind(key,tenant,now,JSON.stringify({payment_ref:event.payment_ref,ends_at:event.ends_at})).first<{job_key:string}>();
+    if(row)scheduled.push(key);
+  }
+  return {jobs:keep,scheduled,cancelled:(cancelled.results??[]).length,...(stale?{stale:true}:{})};
 }
 
 /** POST /v1/events/entitlement — signed with NOTIFY_ENTITLEMENT_WEBHOOK_SECRET (X-Timestamp/X-Signature). */
@@ -279,6 +299,30 @@ async function runDeadline(env:TenantJobsEnv,job:JobRow,tenant:TenantRow,product
     ?{name:'renewal_reminder' as const,params:{plan:planKey,end_date:endDate,amount:`${groupThousands(amount as number)} XAF`,link:linkUrl}}
     :{name:'read_only_notice' as const,params:{end_date:endDate,link:linkUrl}};
   const sent=await sendTenantMessage(env,{tenant_id:tenant.tenant_id,to:tenant.notify_to,idempotency_key:job.job_key,template},null,http,now);
+  return sendOutcome(sent);
+}
+
+/** GET {payments_base_url}/v1/payments/{ref}: only a `paid` payment is confirmed, with the amount actually paid. */
+async function runPaymentConfirmation(env:TenantJobsEnv,job:JobRow,tenant:TenantRow,product:ProductRow,http:typeof fetch,now:number):Promise<Outcome> {
+  if(!tenant.notify_to)return {state:'failed',error:'notify_to_missing'};
+  const payload=JSON.parse(job.payload_json) as {payment_ref:string;ends_at:string};
+  const res=await consumerCall(env,product.payments_base_url,product.payments_token_env,`/v1/payments/${encodeURIComponent(payload.payment_ref)}`,
+    http,{method:'GET',requestId:job.job_key});
+  if('error' in res)return res.error==='network'?{state:'retry',error:'payments_network'}:{state:'failed',error:'payments_not_configured'};
+  if(res.status!==200)return transient(res.status)?{state:'retry',error:`payments_http_${res.status}`}:{state:'failed',error:`payments_http_${res.status}`};
+  const data=record(res.data);
+  const status=data?.status;
+  if(status==='pending'||status==='creating')return {state:'retry',error:`payment_${status}`};
+  if(status!=='paid')return {state:'failed',error:`payment_${typeof status==='string'?status.slice(0,30):'invalid'}`};
+  if(data?.reference!==undefined&&data.reference!==payload.payment_ref)return {state:'failed',error:'payment_reference_mismatch'};
+  const amount=data?.amount_xaf;
+  if(typeof amount!=='number'||!Number.isSafeInteger(amount)||amount<=0)return {state:'failed',error:'payments_amount_missing'};
+  const template={name:'payment_confirmation' as const,params:{amount:`${groupThousands(amount)} XAF`,
+    end_date:displayDate(Date.parse(payload.ends_at),tenant.locale,scheduleOffsetMs(env)),reference:payload.payment_ref}};
+  const sent=await sendTenantMessage(env,{tenant_id:tenant.tenant_id,to:tenant.notify_to,idempotency_key:job.job_key,template},null,http,now);
+  return sendOutcome(sent);
+}
+function sendOutcome(sent:{status:number;body:unknown}):Outcome {
   if(sent.status===200||sent.status===202)return {state:'done'};
   const code=String(record(record(sent.body)?.error)?.code??sent.status);
   return sent.status===503||sent.status===429||(sent.status===409&&code==='in_progress')?{state:'retry',error:code}:{state:'failed',error:code};
@@ -313,7 +357,9 @@ export async function runDueJobs(env:TenantJobsEnv,db:NotifyDatabase,http:typeof
       const product=tenant?await getProduct(db,tenant.product):null;
       if(!tenant||!product)outcome={state:'failed',error:'unknown_tenant'};
       else if(tenant.enabled!==1)outcome={state:'failed',error:'tenant_disabled'};
-      else outcome=job.kind==='summary'?await runSummary(env,job,tenant,product,http):await runDeadline(env,job,tenant,product,http,now);
+      else outcome=job.kind==='summary'?await runSummary(env,job,tenant,product,http)
+        :job.kind==='payment_confirmation'?await runPaymentConfirmation(env,job,tenant,product,http,now)
+        :await runDeadline(env,job,tenant,product,http,now);
     }catch{outcome={state:'retry',error:'internal_error'};}
     await settleJob(db,job,outcome,now);
   }

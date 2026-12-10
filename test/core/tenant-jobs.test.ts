@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {applyEntitlement,handleEntitlementEvent,handleTenantSchedules,materializeSummaries,runDueJobs,runTenantJobs}
   from '../../src/core/tenant-jobs.js';
 import {NOW,OWNER,PRODUCT,asAdmin,asEli,fakeHttp,registry,req,seed,tenantEnv} from '../support/tenant-fixture.js';
@@ -76,6 +77,34 @@ test('entitlement: one reminder per deadline, moved deadline cancels the old one
   }finally{close();}
 });
 
+test('entitlement: a late replay of an older payment keeps the current reminders (shared sequence)',async()=>{
+  const {env,sqlite,close}=tenantEnv({NOTIFY_ENTITLEMENT_WEBHOOK_SECRET:ENT_SECRET});
+  try{
+    await seed(env);
+    // Fixture copied from entitlement-service (test/fixtures/renewal-replay-sequence.json, commit 4c872b7).
+    const fixture=JSON.parse(readFileSync('test/fixtures/renewal-replay-sequence.json','utf8')) as
+      {current_ends_at_after_B:string;events:Record<string,unknown>[]};
+    const send=async(e:Record<string,unknown>)=>{
+      const res=await handleEntitlementEvent(entitlement({...e,account_id:'acct-1'}),env as never,NOW);
+      assert.equal(res.status,200);return (await res.json()) as {changed:boolean;stale?:boolean};
+    };
+    const jobs=()=>sqlite.prepare(`SELECT job_key,state FROM notify_jobs ORDER BY job_key`).all() as {job_key:string;state:string}[];
+    for(const e of fixture.events.slice(0,3))await send(e);
+    const afterB=jobs();
+    const b=Date.parse(fixture.current_ends_at_after_B);
+    assert.deepEqual(afterB.filter(j=>j.state==='pending'&&!j.job_key.startsWith('payment_confirmation')).map(j=>j.job_key),
+      [`read_only_notice:acct-1:${b}`,`renewal_reminder:acct-1:${b}`]);
+    const replay=await send(fixture.events[3]);
+    assert.equal(replay.changed,false);assert.equal(replay.stale,true);
+    assert.deepEqual(jobs(),afterB);
+    assert.deepEqual(afterB.filter(j=>j.job_key.startsWith('payment_confirmation')).map(j=>j.job_key),
+      ['payment_confirmation:CP-A','payment_confirmation:CP-B']);
+    // Without payment_ref (cron, adjustment) a shorter deadline still applies.
+    const cut=await send({account_id:'acct-1',state:'active',ends_at:fixture.events[1].ends_at});
+    assert.equal(cut.changed,true);
+  }finally{close();}
+});
+
 test('entitlement webhook is HMAC-signed and the reminder carries a payment link',async()=>{
   const {env,sqlite,close}=tenantEnv({NOTIFY_ENTITLEMENT_WEBHOOK_SECRET:ENT_SECRET});
   try{
@@ -137,5 +166,57 @@ test('cron entry point is a strict no-op when the platform is disabled',async()=
     const {http,calls}=fakeHttp();
     assert.deepEqual(await runTenantJobs(env as never,http,NOW),{created:0,ran:0});
     assert.equal(calls.length,0);
+  }finally{close();}
+});
+
+test('payment confirmation: one message per payment reference, with the amount actually paid',async()=>{
+  const {env,sqlite,close}=tenantEnv({NOTIFY_ENTITLEMENT_WEBHOOK_SECRET:ENT_SECRET});
+  try{
+    await seed(env);
+    const ends=NOW+31*DAY;
+    const body={account_id:'acct-1',state:'active',ends_at:new Date(ends).toISOString(),plan:'pro',months:1,payment_ref:'PAY-AB12CD'};
+    assert.equal((await handleEntitlementEvent(entitlement({...body,payment_ref:'bad ref'}),env as never,NOW)).status,400);
+    const first=await (await handleEntitlementEvent(entitlement(body),env as never,NOW)).json() as {scheduled:string[];changed:boolean};
+    assert.ok(first.scheduled.includes('payment_confirmation:PAY-AB12CD'));assert.equal(first.changed,true);
+    const replay=await (await handleEntitlementEvent(entitlement(body),env as never,NOW+1000)).json() as {changed:boolean};
+    assert.equal(replay.changed,false,'a replayed event never schedules a second confirmation');
+    let status='pending';
+    const {http,calls}=fakeHttp(url=>url.includes('/v1/payments/')
+      ?Response.json({request_id:'r',reference:'PAY-AB12CD',link_url:'https://pay.test/l/x',amount_xaf:7500,expires_at:'2026-11-18T00:00:00Z',status})
+      :url.endsWith('/v1/payment-links')?Response.json({link_url:'https://pay.test/l/y',amount_xaf:7500}):Response.json({id:'msg'}));
+    const job=()=>sqlite.prepare(`SELECT state,last_error FROM notify_jobs WHERE job_key='payment_confirmation:PAY-AB12CD'`).get() as {state:string;last_error:string|null};
+    await runDueJobs(env as never,env.NOTIFY_DB as never,http,NOW);
+    assert.deepEqual({...job()},{state:'pending',last_error:'payment_pending'},'not paid yet: retried, nothing sent');
+    assert.equal(calls.filter(c=>!c.url.includes('/v1/payments/')).length,0);
+    status='paid';
+    await runDueJobs(env as never,env.NOTIFY_DB as never,http,NOW+DAY);
+    const get=calls.filter(c=>c.url.includes('/v1/payments/')).at(-1)!;
+    assert.equal(get.url,'https://payments.test/v1/payments/PAY-AB12CD');assert.equal(get.init!.method,'GET');
+    const text=JSON.parse(String(calls.at(-1)!.init!.body)).text as string;
+    assert.match(text,/7 500 XAF/);assert.match(text,/PAY-AB12CD/);
+    assert.match(text,new RegExp(new Date(ends).toISOString().slice(0,4)));
+    assert.equal(job().state,'done');
+    const sends=calls.filter(c=>!c.url.includes('/v1/payments/')).length;
+    await handleEntitlementEvent(entitlement(body),env as never,NOW+2*DAY);
+    await runDueJobs(env as never,env.NOTIFY_DB as never,http,NOW+3*DAY);
+    assert.equal(calls.filter(c=>!c.url.includes('/v1/payments/')).length,sends,'done stays done: no second confirmation');
+  }finally{close();}
+});
+
+test('payment confirmation fails loudly on an unknown or unpaid reference',async()=>{
+  const {env,sqlite,close}=tenantEnv({NOTIFY_ENTITLEMENT_WEBHOOK_SECRET:ENT_SECRET});
+  try{
+    await seed(env);
+    const ends=new Date(NOW+31*DAY).toISOString();
+    for(const ref of ['UNKNOWN','FAILED'])
+      assert.equal((await handleEntitlementEvent(entitlement({account_id:'acct-1',state:'active',ends_at:ends,payment_ref:ref}),env as never,NOW)).status,200);
+    const {http,calls}=fakeHttp(url=>url.endsWith('/UNKNOWN')?Response.json({error:{code:'unknown_reference'}},{status:404})
+      :url.endsWith('/FAILED')?Response.json({reference:'FAILED',amount_xaf:5000,status:'failed'}):Response.json({id:'msg'}));
+    await runDueJobs(env as never,env.NOTIFY_DB as never,http,NOW);
+    const rows=sqlite.prepare(`SELECT job_key,state,last_error FROM notify_jobs WHERE kind='payment_confirmation' ORDER BY job_key`).all();
+    assert.deepEqual(rows.map(r=>({...r})),[
+      {job_key:'payment_confirmation:FAILED',state:'failed',last_error:'payment_failed'},
+      {job_key:'payment_confirmation:UNKNOWN',state:'failed',last_error:'payments_http_404'}]);
+    assert.equal(calls.filter(c=>!c.url.includes('/v1/payments/')).length,0,'nothing sent');
   }finally{close();}
 });

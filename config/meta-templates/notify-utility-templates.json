@@ -38,6 +38,15 @@
         "fr": "Votre abonnement a pris fin le {{1}}. Votre compte passe en lecture seule et vos données sont conservées. Pour le réactiver : {{2}}",
         "en": "Your subscription ended on {{1}}. Your account is now read-only and your data is kept. To reactivate it: {{2}}"
       }
+    },
+    "payment_confirmation": {
+      "name": "notify_payment_confirmation_v1",
+      "params": ["amount", "end_date", "reference"],
+      "examples": {"amount": "3 000 XAF", "end_date": "17/01/2027", "reference": "PAY-AB12CD"},
+      "languages": {
+        "fr": "Paiement de {{1}} reçu, merci. Votre abonnement est actif jusqu'au {{2}}. Référence : {{3}}",
+        "en": "Payment of {{1}} received, thank you. Your subscription is active until {{2}}. Reference: {{3}}"
+      }
     }
   }
 }

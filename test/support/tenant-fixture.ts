@@ -10,7 +10,7 @@ export const WAHA_SESSION='eli-session';
 export const META_PHONE_ID='109876543210';
 
 export function tenantEnv(extra:Record<string,unknown>={}){
-  const store=routingDb('0017');
+  const store=routingDb('0018');
   const env:Record<string,unknown>={
     NOTIFY_TENANTS_ENABLED:'true',NOTIFY_DB:store.db,NOTIFY_ADMIN_KEY:ADMIN_KEY,
     NOTIFY_API_CALLERS_JSON:JSON.stringify({eli:{products:['eli-commerce']},other:{products:['other-product']}}),
