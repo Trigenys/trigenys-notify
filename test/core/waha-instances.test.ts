@@ -119,6 +119,15 @@ test('sending and LID lookups use the instance that owns the session, with its A
     assert.match(lookups.calls[0].url,/^https:\/\/waha-bot\.test\/api\/bot-session\/lids\//);
     const lidHeaders=new Headers(lookups.calls[0].init!.headers);
     assert.equal(lidHeaders.get('x-api-key'),BOT_KEY);assert.equal(lidHeaders.get('cf-access-client-id'),ACCESS_ID);
+    // Credentials must never follow a redirect to another origin.
+    assert.equal(calls[0].init!.redirect,'manual');assert.equal(lookups.calls[0].init!.redirect,'manual');
+    const moved=fakeHttp(()=>new Response(null,{status:302,headers:{location:'https://elsewhere.test/'}}));
+    assert.equal(await resolveActorPhone(env as never,BOT_SESSION,'123456789012345@lid',moved.http),undefined);
+    assert.equal(moved.calls.length,1);
+    const redirected=await handleTenantMessages(req('/v1/messages','POST',{tenant_id:'acct-1',to:OWNER,idempotency_key:'bot-2',text:'Bonjour'},asEli),
+      env as never,moved.http,NOW);
+    assert.ok(moved.calls.slice(1).every(c=>c.init!.redirect==='manual'&&!c.url.startsWith('https://elsewhere.test')));
+    assert.notEqual(redirected.status,500);
   }finally{close();}
 });
 
