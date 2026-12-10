@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {applyEntitlement,handleEntitlementEvent,handleTenantSchedules,materializeSummaries,runDueJobs,runTenantJobs}
   from '../../src/core/tenant-jobs.js';
 import {NOW,OWNER,PRODUCT,asAdmin,asEli,fakeHttp,registry,req,seed,tenantEnv} from '../support/tenant-fixture.js';
@@ -73,6 +74,34 @@ test('entitlement: one reminder per deadline, moved deadline cancels the old one
     assert.equal(renewed.cancelled,2);
     const pending=sqlite.prepare(`SELECT job_key FROM notify_jobs WHERE state='pending' ORDER BY job_key`).all().map(r=>r.job_key);
     assert.deepEqual(pending,[`read_only_notice:acct-1:${moved}`,`renewal_reminder:acct-1:${moved}`]);
+  }finally{close();}
+});
+
+test('entitlement: a late replay of an older payment keeps the current reminders (shared sequence)',async()=>{
+  const {env,sqlite,close}=tenantEnv({NOTIFY_ENTITLEMENT_WEBHOOK_SECRET:ENT_SECRET});
+  try{
+    await seed(env);
+    // Fixture copied from entitlement-service (test/fixtures/renewal-replay-sequence.json, commit 4c872b7).
+    const fixture=JSON.parse(readFileSync('test/fixtures/renewal-replay-sequence.json','utf8')) as
+      {current_ends_at_after_B:string;events:Record<string,unknown>[]};
+    const send=async(e:Record<string,unknown>)=>{
+      const res=await handleEntitlementEvent(entitlement({...e,account_id:'acct-1'}),env as never,NOW);
+      assert.equal(res.status,200);return (await res.json()) as {changed:boolean;stale?:boolean};
+    };
+    const jobs=()=>sqlite.prepare(`SELECT job_key,state FROM notify_jobs ORDER BY job_key`).all() as {job_key:string;state:string}[];
+    for(const e of fixture.events.slice(0,3))await send(e);
+    const afterB=jobs();
+    const b=Date.parse(fixture.current_ends_at_after_B);
+    assert.deepEqual(afterB.filter(j=>j.state==='pending'&&!j.job_key.startsWith('payment_confirmation')).map(j=>j.job_key),
+      [`read_only_notice:acct-1:${b}`,`renewal_reminder:acct-1:${b}`]);
+    const replay=await send(fixture.events[3]);
+    assert.equal(replay.changed,false);assert.equal(replay.stale,true);
+    assert.deepEqual(jobs(),afterB);
+    assert.deepEqual(afterB.filter(j=>j.job_key.startsWith('payment_confirmation')).map(j=>j.job_key),
+      ['payment_confirmation:CP-A','payment_confirmation:CP-B']);
+    // Without payment_ref (cron, adjustment) a shorter deadline still applies.
+    const cut=await send({account_id:'acct-1',state:'active',ends_at:fixture.events[1].ends_at});
+    assert.equal(cut.changed,true);
   }finally{close();}
 });
 

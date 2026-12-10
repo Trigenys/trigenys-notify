@@ -198,12 +198,19 @@ export function parseEntitlement(value:unknown):{event:EntitlementEvent;endsAtMs
 export async function applyEntitlement(db:NotifyDatabase,event:EntitlementEvent,endsAtMs:number,now=Date.now()) {
   const tenant=event.account_id;
   const wanted:{key:string;kind:JobKind;due:number}[]=[];
-  if(event.state!=='dormant'){
+  // A payment only extends: a late replay older than the current deadline must neither cancel the
+  // current reminders nor revive old ones. The current deadline is the latest one still owning a
+  // non-cancelled reminder job (job_key = kind:tenant:endsAtMs). Events without payment_ref may shorten.
+  const current=event.payment_ref?await db.prepare(`SELECT MAX(CAST(substr(job_key,length(kind)+length(tenant_id)+3) AS INTEGER)) AS ms
+    FROM notify_jobs WHERE tenant_id=?1 AND kind IN ('renewal_reminder','read_only_notice') AND state<>'cancelled'`)
+    .bind(tenant).first<{ms:number|null}>():null;
+  const stale=current?.ms!=null&&endsAtMs<current.ms;
+  if(!stale&&event.state!=='dormant'){
     if(endsAtMs>now)wanted.push({key:`renewal_reminder:${tenant}:${endsAtMs}`,kind:'renewal_reminder',due:Math.max(now,endsAtMs-7*DAY_MS)});
     if(now-endsAtMs<=7*DAY_MS)wanted.push({key:`read_only_notice:${tenant}:${endsAtMs}`,kind:'read_only_notice',due:Math.max(now,endsAtMs)});
   }
   const keep=wanted.map(w=>w.key);
-  const cancelled=await db.prepare(`UPDATE notify_jobs SET state='cancelled',updated_at_ms=?1 WHERE tenant_id=?2
+  const cancelled=stale?{results:[]}:await db.prepare(`UPDATE notify_jobs SET state='cancelled',updated_at_ms=?1 WHERE tenant_id=?2
     AND kind IN ('renewal_reminder','read_only_notice') AND state='pending' AND job_key NOT IN (SELECT value FROM json_each(?3))
     RETURNING job_key`).bind(now,tenant,JSON.stringify(keep)).all<{job_key:string}>();
   const scheduled:string[]=[];
@@ -227,7 +234,7 @@ export async function applyEntitlement(db:NotifyDatabase,event:EntitlementEvent,
       .bind(key,tenant,now,JSON.stringify({payment_ref:event.payment_ref,ends_at:event.ends_at})).first<{job_key:string}>();
     if(row)scheduled.push(key);
   }
-  return {jobs:keep,scheduled,cancelled:(cancelled.results??[]).length};
+  return {jobs:keep,scheduled,cancelled:(cancelled.results??[]).length,...(stale?{stale:true}:{})};
 }
 
 /** POST /v1/events/entitlement — signed with NOTIFY_ENTITLEMENT_WEBHOOK_SECRET (X-Timestamp/X-Signature). */
