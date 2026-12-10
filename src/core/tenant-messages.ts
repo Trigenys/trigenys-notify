@@ -5,6 +5,7 @@
  * different body → 409. A Meta transport failure is UNCERTAIN (no provider idempotency):
  * it is never re-sent automatically.
  */
+import {wahaInstanceFor} from './waha-instances.js';
 import type {NotifyDatabase} from './group-routing.js';
 import {
   E164,PRODUCT,authenticateCaller,contactHash,enabled,fail,json,maskPhone,readBody,record,
@@ -135,18 +136,19 @@ const fromDelivery=(r:DeliveryResult):Sent=>r.accepted?accepted('waha','text',r.
 
 async function sendWaha(env:TenantMessagesEnv,db:NotifyDatabase,tenant:TenantRow,req:SendRequest,http:typeof fetch,now:number):Promise<Sent> {
   const session=await endpointFor(db,tenant.product,'waha')??env.WAHA_SESSION;
-  if(!env.WAHA_BASE_URL||!env.WAHA_API_KEY||!session)return failed('retry',503,'channel_not_configured','WAHA is not configured',300);
+  const waha=session?wahaInstanceFor(env,session):undefined;
+  if(!waha?.baseUrl||!waha.apiKey||!session)return failed('retry',503,'channel_not_configured','WAHA is not configured',300);
   const reservation=await reserveTransport(db,env,'waha',PRODUCT.test(tenant.product)?tenant.product:'tenants',now);
   if(!reservation.allowed)return failed('retry',429,'rate_limited','WhatsApp send budget exhausted; retry later',60);
   try{
     const chatId=req.to.slice(1)+'@c.us';
-    const target={baseUrl:env.WAHA_BASE_URL,apiKey:env.WAHA_API_KEY,session,chatId};
+    const target={baseUrl:waha.baseUrl,apiKey:waha.apiKey,session,chatId};
     const image=env.WAHA_SEND_MEDIA==='true'&&req.media?.mime.startsWith('image/');
     if(image){
-      const endpoint=new URL('/api/sendImage',httpsOrigin(env.WAHA_BASE_URL)).href;
+      const endpoint=new URL('/api/sendImage',httpsOrigin(waha.baseUrl)).href;
       try{
         const response=await http(endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(25000),
-          headers:{'content-type':'application/json',accept:'application/json','X-Api-Key':env.WAHA_API_KEY},
+          headers:{'content-type':'application/json',accept:'application/json','X-Api-Key':waha.apiKey},
           body:JSON.stringify({session,chatId,file:{url:req.media!.url,mimetype:req.media!.mime},
             caption:(req.media!.caption??req.text??'').slice(0,1024)})});
         if(response.ok)return accepted('waha','media',await wahaResponseMessageId(response)??undefined);

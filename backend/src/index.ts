@@ -125,9 +125,10 @@ export async function handleRequest(request: Request, env: Env, fetchImpl: typeo
       // Tenant platform on: direct messages to a session attached to a product are routed to that
       // product; everything else keeps the staff path, including its WAHA_SESSION check.
       return handleGroupWebhook(request,env,{events:STAFF_ACTION_EVENTS,maxBodyBytes:262144,checksSession:true,
-        handle:async data=>{
+        handle:async (data,source)=>{
           const routed=await handleWahaInbound(data,env,url.origin,fetchImpl);
           if(routed)return routed;
+          if(!source.isDefault)return reply({ignored:true},200);
           const session=(data as {session?:unknown}|null)?.session;
           if(env.WAHA_SESSION&&session!==env.WAHA_SESSION)return reply({error:"UNKNOWN_SESSION"},400);
           return handleStaffAction(data,env,fetchImpl);

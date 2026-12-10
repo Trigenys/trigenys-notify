@@ -10,6 +10,7 @@
  * (no chat id, no phone number), free text is not relayed, and logs carry only project, gesture
  * and outcome codes.
  */
+import {wahaInstanceFor} from './waha-instances.js';
 import {httpsOrigin,sendWahaText,type WahaTextTarget} from './channels.js';
 import {groupIdPattern,type NotifyDatabase} from './group-routing.js';
 import {wahaMessageKeyId} from './waha-message-id.js';
@@ -194,10 +195,12 @@ export async function resolveActorPhone(env:StaffActionEnv,session:string,actor:
   actor=normalizeActor(actor)??'';
   const direct=/^(\d+)@c\.us$/.exec(actor);
   if(direct)return phonePattern.test(direct[1])?direct[1]:undefined;
-  if(!actor.endsWith('@lid')||!env.WAHA_BASE_URL||!env.WAHA_API_KEY||!sessionPattern.test(session))return undefined;
+  if(!actor.endsWith('@lid')||!sessionPattern.test(session))return undefined;
+  const waha=wahaInstanceFor(env,session);
+  if(!waha.baseUrl||!waha.apiKey)return undefined;
   try{
-    const url=new URL(`/api/${session}/lids/${encodeURIComponent(actor)}`,httpsOrigin(env.WAHA_BASE_URL));
-    const response=await fetchImpl(url.href,{headers:{accept:'application/json','X-Api-Key':env.WAHA_API_KEY},
+    const url=new URL(`/api/${session}/lids/${encodeURIComponent(actor)}`,httpsOrigin(waha.baseUrl));
+    const response=await fetchImpl(url.href,{headers:{accept:'application/json','X-Api-Key':waha.apiKey},
       signal:AbortSignal.timeout(LID_LOOKUP_TIMEOUT_MS)});
     if(!response.ok)return undefined;
     const pn=normalizeActor(record(await response.json())?.pn);

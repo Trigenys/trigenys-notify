@@ -4,6 +4,7 @@
  * De-duplicated on (channel, message_id) with a lease; a failed forward answers 503 so the
  * provider's own webhook retry re-delivers it. No message content is persisted.
  */
+import {wahaInstanceFor} from './waha-instances.js';
 import type {NotifyDatabase} from './group-routing.js';
 import {
   E164,equalSecret,fail,hmacHex,json,localIso,maskPhone,readBody,record,secretFrom,signContract,
@@ -137,8 +138,9 @@ export async function handleMedia(request:Request,env:TenantInboundEnv,token:str
   let upstream:Response;
   try{
     if(claims.c==='waha'){
-      if(!env.WAHA_BASE_URL||!env.WAHA_API_KEY||!claims.r.startsWith('/api/files/'))return fail(503,'not_configured','WAHA media access is not configured');
-      upstream=await http(new URL(claims.r,httpsOrigin(env.WAHA_BASE_URL)).href,{headers:{'X-Api-Key':env.WAHA_API_KEY},redirect:'manual',signal:AbortSignal.timeout(15000)});
+      const waha=wahaInstanceFor(env,claims.s);
+      if(!waha.baseUrl||!waha.apiKey||!claims.r.startsWith('/api/files/'))return fail(503,'not_configured','WAHA media access is not configured');
+      upstream=await http(new URL(claims.r,httpsOrigin(waha.baseUrl)).href,{headers:{'X-Api-Key':waha.apiKey},redirect:'manual',signal:AbortSignal.timeout(15000)});
     }else{
       const token_=env.META_CLOUD_ACCESS_TOKEN,version=env.META_CLOUD_API_VERSION;
       if(!token_||!version||!/^v\d{1,3}\.\d{1,2}$/.test(version))return fail(503,'not_configured','Meta media access is not configured');
