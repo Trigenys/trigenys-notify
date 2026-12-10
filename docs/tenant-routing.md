@@ -100,7 +100,43 @@ Catalogue: [`config/meta-templates/notify-utility-templates.json`](../config/met
 | `META_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN` | secrets | Meta webhook |
 | `META_CLOUD_ACCESS_TOKEN`, `META_CLOUD_API_VERSION` | secret / var | Meta send + media (existing) |
 | `WAHA_BASE_URL`, `WAHA_API_KEY`, `WAHA_SEND_MEDIA` | var / secret / var | WAHA send (existing) |
+| `WAHA_INSTANCES_JSON` + secrets it names (e.g. `WAHA_BOT_API_KEY`, `WAHA_BOT_WEBHOOK_HMAC_KEY`) | var / secrets | extra WAHA instances (see below) |
 | per product: names given in `inbound_secret_env`, `jobs_token_env`, `payments_token_env` | secrets ≥32 | e.g. `ELI_INBOUND_SECRET`, `ELI_JOBS_TOKEN`, `ELI_PAYMENTS_TOKEN` |
+
+## Multiple WAHA instances
+
+The historical `WAHA_BASE_URL`, `WAHA_API_KEY`, `WAHA_SESSION` and `WAHA_WEBHOOK_HMAC_KEY` remain the **default instance**; nothing changes for its sessions or consumers. Further instances are declared in the var `WAHA_INSTANCES_JSON` (names of secrets only, never values):
+
+```json
+[{"name":"bot","base_url":"https://<waha-bot-host>","api_key_env":"WAHA_BOT_API_KEY",
+  "webhook_hmac_env":"WAHA_BOT_WEBHOOK_HMAC_KEY","sessions":["benskin-bot"],
+  "access_client_id_env":"WAHA_BOT_ACCESS_CLIENT_ID","access_client_secret_env":"WAHA_BOT_ACCESS_CLIENT_SECRET"}]
+```
+
+| Field | Rule |
+|---|---|
+| `name` | `[a-z0-9-]`, unique, not `default` |
+| `base_url` | `https://` origin only (no path) |
+| `api_key_env`, `webhook_hmac_env` | names of Worker secrets, must start with `WAHA_` (≥32 chars for the HMAC key, distinct from every other instance's key) |
+| `access_client_id_env`, `access_client_secret_env` | optional, names of Worker secrets (`WAHA_` prefix) holding a Cloudflare Access service token; both resolved → `CF-Access-Client-Id` / `CF-Access-Client-Secret` are sent with `X-Api-Key` on every call to the instance; declared but unresolved → the instance is treated as not configured (no call without Access) |
+| `sessions` | explicit list; a session belongs to one instance; the default `WAHA_SESSION` cannot be claimed |
+
+Invalid JSON declares no extra instance (fail closed); an invalid entry is skipped.
+
+Behaviour:
+
+- **Webhook** (`POST /v1/whatsapp/groups/webhook`, same URL for every instance): the signature is checked with the default key first, then each extra instance key. A session is accepted only with the key of the instance that owns it (`400 UNKNOWN_SESSION` otherwise).
+- **Extra instances only reach tenant routing**: a `message` from a session attached to a product (`PUT /v1/admin/endpoints/waha/{session}`) is forwarded to that product; everything else (groups, `fromMe`, reactions, group lifecycle, unattached sessions) is acknowledged `200 {"ignored":true}` and never reaches the group registry or staff actions. Group traffic of a shared number therefore stays with its existing consumer.
+- **Outbound**: `POST /v1/messages`, media proxy and LID lookups use the base URL, API key and Access headers of the instance that owns the session. Calls made to an extra instance (allowlist for its ingress, everything else can answer `404`): `POST /api/sendText`, `POST /api/sendImage` (only when `WAHA_SEND_MEDIA=true`), `GET /api/files/{session}/…` (media proxy), `GET /api/{session}/lids/{lid}` (sender `@lid` → number).
+- **Replays**: an inbound message is de-duplicated on (`waha`, WAHA message id) before forwarding; a replayed event is acknowledged without a second forward. A product sends from its first attached WAHA session (alphabetical): attach one WAHA session per product.
+
+Recommended WAHA session webhook for an extra instance: URL `https://<notify>/v1/whatsapp/groups/webhook`, events `["message"]`, HMAC `sha512` with the value of `webhook_hmac_env`. Add it as a **session** webhook so the instance's other webhooks stay untouched.
+
+Rotation (per instance, no downtime): the Worker accepts one key per instance, so rotate the API key by adding the new key in WAHA, `wrangler secret put WAHA_BOT_API_KEY`, then removing the old key; rotate the HMAC key by `wrangler secret put WAHA_BOT_WEBHOOK_HMAC_KEY` and updating the session webhook immediately after (events signed with the old key in between get `401` and WAHA retries them).
+
+Exposure: publish the extra instance through a Cloudflare Tunnel protected by Cloudflare Access (Service Auth policy with a token dedicated to Notify), keeping WAHA's native `X-Api-Key`; restrict the tunnel ingress to the paths above.
+
+Rollback: remove the entry from `WAHA_INSTANCES_JSON` (or the endpoint attachment) and redeploy; the instance's events are then rejected and the default instance is unaffected. On the WAHA side, save the session's webhook configuration before adding Notify's webhook and restore exactly that saved configuration (never an empty list).
 
 ## Deployment runbook (not executed — requires explicit approval)
 

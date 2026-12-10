@@ -5,6 +5,7 @@
  * Durable storage requires Cloudflare D1. In its absence the webhook and
  * administration routes fail closed; existing Xeption dispatch remains intact.
  */
+import {defaultWahaInstance,extraWahaInstances,wahaInstanceFor,type WahaInstance} from "./waha-instances.js";
 import {WahaGroupDirectory,matchesProject,type DiscoveredGroup} from './waha-groups.js';
 
 export interface NotifyStatement {
@@ -53,6 +54,12 @@ export async function authenticateWebhook(
   const expected=Array.from(new Uint8Array(actual)).map(v=>v.toString(16).padStart(2,"0")).join("");
   return equal(signature.toLowerCase(),expected);
 }
+/** Default instance first (historical contract), then each extra instance with its own key. */
+async function authenticatedInstance(request:Request,env:GroupEnv,raw:string):Promise<WahaInstance|null>{
+  for(const instance of [defaultWahaInstance(env),...extraWahaInstances(env)])
+    if(await authenticateWebhook(request,instance.hmacKey??"",raw))return instance;
+  return null;
+}
 function groupFromEvent(data:unknown):{
   event:string;session:string;groupId:string;name:string
 }|null{
@@ -74,7 +81,8 @@ function groupFromEvent(data:unknown):{
  */
 export interface WebhookExtension {
   events:ReadonlySet<string>;
-  handle(data:unknown):Promise<Response>;
+  /** `source` is the WAHA instance whose webhook key authenticated the request. */
+  handle(data:unknown,source:WahaInstance):Promise<Response>;
   /** Larger signed bodies (media events carry thumbnails); default 16 KiB. */
   maxBodyBytes?:number;
   /** The extension checks the session itself (several registered sessions); default: WAHA_SESSION only. */
@@ -90,15 +98,21 @@ export async function handleGroupWebhook(
     return reply(413,{error:"BODY_TOO_LARGE"});
   const raw=await request.text();
   if(new TextEncoder().encode(raw).length>maxBytes)return reply(413,{error:"BODY_TOO_LARGE"});
-  if(!await authenticateWebhook(request,env.WAHA_WEBHOOK_HMAC_KEY??"",raw))
-    return reply(401,{error:"UNAUTHORIZED"});
+  const source=await authenticatedInstance(request,env,raw);
+  if(!source)return reply(401,{error:"UNAUTHORIZED"});
   let data:unknown;
   try{data=JSON.parse(raw);}catch{return reply(400,{error:"INVALID_JSON"});}
   const envelope=data&&typeof data==="object"?data as Record<string,unknown>:{};
-  if(extension&&typeof envelope.event==="string"&&extension.events.has(envelope.event)){
+  // A session answers only to the key of the instance that owns it.
+  if(typeof envelope.session==="string"&&wahaInstanceFor(env,envelope.session).name!==source.name)
+    return reply(400,{error:"UNKNOWN_SESSION"});
+  const handled=extension&&typeof envelope.event==="string"&&extension.events.has(envelope.event);
+  // Extra instances never reach the staff or group registry paths: unhandled events are acknowledged.
+  if(!source.isDefault)return handled&&extension.checksSession?extension.handle(data,source):reply(200,{ignored:true});
+  if(handled){
     if(!extension.checksSession&&env.WAHA_SESSION&&envelope.session!==env.WAHA_SESSION)
       return reply(400,{error:"UNKNOWN_SESSION"});
-    return extension.handle(data);
+    return extension.handle(data,source);
   }
   const group=groupFromEvent(data);
   if(!group)return reply(400,{error:"INVALID_GROUP_EVENT"});
