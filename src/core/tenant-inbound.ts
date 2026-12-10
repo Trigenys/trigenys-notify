@@ -40,11 +40,11 @@ const seconds=(v:unknown,fallback:number)=>{
   return Number.isFinite(n)&&n>1e9?n*1000:fallback;
 };
 
-/** WAHA `message` event for a one-to-one chat. Groups, status and own messages are not inbound. */
+/** WAHA `message` event for a one-to-one chat. Only person JIDs are inbound (allowlist): groups, status, channels and unknown kinds are not. */
 export async function parseWahaInbound(data:unknown,env:TenantInboundEnv,http:typeof fetch,now=Date.now()):Promise<InboundMessage|null> {
   const d=record(data),p=record(d?.payload);
   if(!d||!p||d.event!=='message'||typeof d.session!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(d.session))return null;
-  if(p.fromMe===true||typeof p.from!=='string'||/@(g\.us|broadcast|newsletter)$/.test(p.from))return null;
+  if(p.fromMe===true||typeof p.from!=='string'||!/@(c\.us|s\.whatsapp\.net|lid)$/.test(p.from))return null;
   const actor=normalizeActor(p.from);
   const messageId=wahaMessageKeyId(p.id);
   if(!actor||!messageId)return null;

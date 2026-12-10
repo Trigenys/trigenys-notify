@@ -62,6 +62,8 @@ test('webhook: each instance authenticates with its own key and only reaches ten
     assert.equal(direct.status,200);assert.equal(calls.length,1,'private chat forwarded to the product');
     const group=await hook(message(BOT_SESSION,'120363000000000001@g.us'),BOT_HMAC);
     assert.deepEqual(await group.json(),{ignored:true});
+    for(const from of ['status@broadcast','120363000000000002@newsletter','123@unknown.kind'])
+      assert.deepEqual(await (await hook(message(BOT_SESSION,from),BOT_HMAC)).json(),{ignored:true},`${from} is not a private chat`);
     const reaction=await hook({event:'message.reaction',session:BOT_SESSION,payload:{}},BOT_HMAC);
     assert.deepEqual(await reaction.json(),{ignored:true});
     const lifecycle=await hook({event:'group.v2.join',session:BOT_SESSION,payload:{}},BOT_HMAC);
