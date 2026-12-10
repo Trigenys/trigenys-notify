@@ -31,7 +31,7 @@ Errors: `{"error":{"code","message"}}`.
   {"inbound_url":"https://eli.example/v1/inbound","inbound_secret_env":"ELI_INBOUND_SECRET","unattached_sender":"drop",
    "jobs_base_url":"https://commerce.example","jobs_token_env":"ELI_JOBS_TOKEN",
    "payments_base_url":"https://payments.example","payments_token_env":"ELI_PAYMENTS_TOKEN",
-   "settings":{"renewal":{"default_plan":"essentiel","plans":{"essentiel":{"months":1},"pro":{"months":1}}},"window_hours":24}}
+   "settings":{"renewal":{"default_plan":"monthly","plans":{"monthly":{"months":1,"amount_xaf":5000}}},"window_hours":24}}
   ```
   URLs: https, no credentials/query/fragment. `*_env` are Worker secret **names** (`[A-Z][A-Z0-9_]*`), never values.
 - `PUT /v1/admin/endpoints/{waha|meta_cloud}/{endpoint}` `{"product":"eli-commerce"}`
@@ -73,7 +73,7 @@ Body `{"account_id","state":"trial|active|reminder|read_only|dormant","ends_at",
 `renewal_reminder` at J-7 (or now if already inside), `read_only_notice` at J0. Replaying the same event is a no-op; a moved `ends_at` cancels the old pending jobs; `dormant` cancels everything.
 At run time the reminder calls `POST {payments_base_url}/v1/payment-links {request_id, account_id, plan, months, amount_xaf?, phone}` → `{link_url, reference, expires_at, amount_xaf?}` and sends the `renewal_reminder` template with `idempotency_key = job_key`.
 
-`amount_xaf` in a renewal plan is optional. When the payment orchestrator owns the plan price (`SUBSCRIPTION_PLANS`), leave it out: Notify then omits it from the payment-link call, and the reminder shows the amount the orchestrator returns. If neither the plan nor the orchestrator response gives an amount, the job fails with `payments_amount_missing` and no message is sent. Deploy the orchestrator with plan prices before removing amounts here; otherwise payment-link calls fail with `400 invalid_amount`. Plan keys must be plans of the orchestrator catalog (`unknown_plan` otherwise); an amount sent here that differs from the catalog is refused (`422 amount_mismatch`), so omit it.
+`amount_xaf` in a renewal plan is optional. When the payment orchestrator owns the plan price (`SUBSCRIPTION_PLANS`), leave it out: Notify then omits it from the payment-link call, and the reminder shows the amount the orchestrator returns. If neither the plan nor the orchestrator response gives an amount, the job fails with `payments_amount_missing` and no message is sent. Deploy the orchestrator with plan prices before removing amounts here; otherwise payment-link calls fail with `400 invalid_amount`.
 
 ### Scheduler
 
