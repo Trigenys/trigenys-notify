@@ -93,7 +93,9 @@ export async function tenantForContact(db:NotifyDatabase,env:TenantPlatformEnv,p
     .bind(hash,product).first<TenantRow>();
 }
 
-type Result={ok:true;changed:boolean;body:Record<string,unknown>}|{ok:false;status:number;code:string;message:string};
+/** Number that just became routable: the caller may replay its recent history (tenant-catchup). Never in the response. */
+export interface CatchUp {tenantId:string;phone?:string}
+type Result={ok:true;changed:boolean;body:Record<string,unknown>;catchUp?:CatchUp}|{ok:false;status:number;code:string;message:string};
 const bad=(code:string,message:string,status=422):Result=>({ok:false,status,code,message});
 
 export function parseProduct(product:string,input:unknown):{row:ProductRow}|{error:string} {
@@ -169,7 +171,8 @@ export async function putTenant(db:NotifyDatabase,caller:Caller,tenantId:string,
     VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(tenant_id) DO UPDATE SET channel=excluded.channel,enabled=excluded.enabled,
     locale=excluded.locale,notify_to=excluded.notify_to,updated_at_ms=excluded.updated_at_ms`)
     .bind(tenantId,product,next.channel,next.enabled,next.locale,next.notify_to,now).run();
-  return {ok:true,changed,body:{tenant_id:tenantId,product,channel:next.channel,enabled:isEnabled,locale,
+  const catchUp=!dryRun&&current?.enabled===0&&next.enabled===1?{catchUp:{tenantId}}:{};
+  return {ok:true,changed,...catchUp,body:{tenant_id:tenantId,product,channel:next.channel,enabled:isEnabled,locale,
     notify_to_set:next.notify_to!==null,dry_run:dryRun}};
 }
 
@@ -189,14 +192,15 @@ export async function setContact(db:NotifyDatabase,env:TenantPlatformEnv,caller:
   // MVP: one number belongs to one tenant. Moving it requires an explicit detach first.
   if(current)return bad('contact_attached_elsewhere','detach the number from its current tenant first',409);
   await db.prepare('INSERT INTO notify_tenant_contacts(contact_hash,tenant_id,updated_at_ms) VALUES(?1,?2,?3)').bind(hash,tenantId,now).run();
-  return {ok:true,changed:true,body:{tenant_id:tenantId,attached:true}};
+  return {ok:true,changed:true,...(tenant.enabled===1?{catchUp:{tenantId,phone:b.phone}}:{}),body:{tenant_id:tenantId,attached:true}};
 }
 
 const respond=(r:Result)=>r.ok?json(200,{...r.body,changed:r.changed}):fail(r.status,r.code,r.message);
 
 /** Routes: PUT /v1/admin/products/{p}, PUT /v1/admin/endpoints/{channel}/{endpoint} (admin key),
  * GET|PUT /v1/tenants/{id}, POST /v1/tenants/{id}/contacts (caller bearer token). */
-export async function handleTenantRegistry(request:Request,env:TenantPlatformEnv,path:string):Promise<Response|null> {
+export async function handleTenantRegistry(request:Request,env:TenantPlatformEnv,path:string,onCatchUp?:(c:CatchUp)=>void):Promise<Response|null> {
+  const done=(r:Result)=>{if(r.ok&&r.catchUp)onCatchUp?.(r.catchUp);return respond(r);};
   const admin=/^\/v1\/admin\/(products|endpoints)\/(.+)$/.exec(path);
   const tenant=/^\/v1\/tenants\/([^/]+)(\/contacts)?$/.exec(path);
   if(!admin&&!tenant)return null;
@@ -226,7 +230,7 @@ export async function handleTenantRegistry(request:Request,env:TenantPlatformEnv
     if(request.method!=='POST')return fail(405,'method_not_allowed','use POST',{allow:'POST'});
     const input=await body();
     if(input===undefined)return fail(400,'invalid_json','body must be JSON up to 8 KiB');
-    try{return respond(await setContact(db,env,caller,tenantId,input));}
+    try{return done(await setContact(db,env,caller,tenantId,input));}
     catch(error){
       if(error instanceof Error&&error.message==='CONTACT_HASH_KEY_NOT_CONFIGURED')
         return fail(503,'not_configured','NOTIFY_CONTACT_HASH_KEY (>=32 chars) is not configured');
@@ -242,5 +246,5 @@ export async function handleTenantRegistry(request:Request,env:TenantPlatformEnv
   if(request.method!=='PUT')return fail(405,'method_not_allowed','use GET or PUT',{allow:'GET, PUT'});
   const input=await body();
   if(input===undefined)return fail(400,'invalid_json','body must be JSON up to 8 KiB');
-  return respond(await putTenant(db,caller,tenantId,input,dryRun));
+  return done(await putTenant(db,caller,tenantId,input,dryRun));
 }

@@ -40,7 +40,7 @@ const REPLY_TEXT_MAX=1000;
 // WhatsApp MessageAssociation types HD_VIDEO_DUAL_UPLOAD (5) and HD_IMAGE_DUAL_UPLOAD (10): the HD copy of a media already sent.
 const HD_CHILD=new Set<unknown>([5,10,'HD_VIDEO_DUAL_UPLOAD','HD_IMAGE_DUAL_UPLOAD']);
 const mediaType=(mime:string):InboundType|null=>/^image\//i.test(mime)?'image':/^audio\//i.test(mime)?'audio':null;
-const seconds=(v:unknown,fallback:number)=>{
+export const seconds=(v:unknown,fallback:number)=>{
   const n=typeof v==='number'?v:typeof v==='string'&&/^\d{9,11}$/.test(v)?Number(v):NaN;
   return Number.isFinite(n)&&n>1e9?n*1000:fallback;
 };

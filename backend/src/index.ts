@@ -19,6 +19,7 @@ import {handleGroupWebhook,handleGroupAdmin,type NotifyDatabase} from "../../src
 import {handleStaffAction,cleanupStaffActions,STAFF_ACTION_EVENTS} from '../../src/core/whatsapp-staff-actions.js';
 import {runWahaWatchdog} from "../../src/core/waha-watchdog.js";
 import {handleTenantRegistry} from '../../src/core/tenant-registry.js';
+import {catchUpInbound} from '../../src/core/tenant-catchup.js';
 import {handleWahaInbound,handleMetaWebhook,handleMedia,cleanupInbound,type TenantInboundEnv} from '../../src/core/tenant-inbound.js';
 import {handleTenantMessages,cleanupOutbound} from '../../src/core/tenant-messages.js';
 import {handleTenantSchedules,handleEntitlementEvent,runTenantJobs,type TenantJobsEnv} from '../../src/core/tenant-jobs.js';
@@ -94,7 +95,7 @@ function staticPath(path: string): string | null {
 
 const UUID_RE = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
-export async function handleRequest(request: Request, env: Env, fetchImpl: typeof fetch = fetch): Promise<Response> {
+export async function handleRequest(request: Request, env: Env, fetchImpl: typeof fetch = fetch, context?: Pick<ExecutionContext, 'waitUntil'>): Promise<Response> {
   try {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -144,7 +145,8 @@ export async function handleRequest(request: Request, env: Env, fetchImpl: typeo
     if (path.startsWith("/v1/tenants/") || path.startsWith("/v1/admin/products/") || path.startsWith("/v1/admin/endpoints/")) {
       const scheduled=await handleTenantSchedules(request,env,path,fetchImpl);
       if(scheduled)return scheduled;
-      const registry=await handleTenantRegistry(request,env,path);
+      const registry=await handleTenantRegistry(request,env,path,c=>context?.waitUntil(catchUpInbound(env,c,new URL(request.url).origin,fetchImpl)
+        .then(()=>undefined,()=>console.warn(JSON.stringify({event:'notify.inbound_catchup_unavailable'})))));
       if(registry)return registry;
     }
     if (path === "/v1/whatsapp/groups" || path === "/v1/whatsapp/groups/import" || path === "/v1/whatsapp/groups/sync" || path === "/v1/whatsapp/routes") {
@@ -294,8 +296,8 @@ export async function handleRequest(request: Request, env: Env, fetchImpl: typeo
 // Cloudflare calls fetch(request, env, executionContext). Never pass the
 // ExecutionContext as handleRequest's optional fetch implementation.
 export default {
-  fetch(request: Request, env: Env, _context: ExecutionContext): Promise<Response> {
-    return handleRequest(request, env);
+  fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
+    return handleRequest(request, env, undefined, context);
   },
   async queue(batch:MessageBatch<unknown>,env:Env):Promise<void>{
     // A disabled/unconfigured pilot must not consume or acknowledge pending work.
