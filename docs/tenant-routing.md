@@ -86,6 +86,8 @@ At run time the reminder calls `POST {payments_base_url}/v1/payment-links {reque
 The existing `*/5 * * * *` cron materializes due summaries (`summary:{tenant}:{shop}:{period}:{date}`, local date, catch-up window 6 h) with `INSERT … ON CONFLICT DO NOTHING`, then runs due jobs with a lease:
 `POST {jobs_base_url}/v1/jobs/summary {request_id, account_id, shop_id, period, date}`. Commerce decides whether there is activity and sends via `/v1/messages`.
 
+`date` is the **last included day** of the summarized period, in local time: the slot day for `day`; the day before the slot for `week` (Monday slot → the Sunday that closes the week) and `month` (slot on the 1st → the last day of the previous month). It is derived from the slot, never from the run time, so a caught-up slot keeps the same `date` and key. The consumer summarizes the period that ends on `date`.
+
 ## Meta utility templates
 
 Catalogue: [`config/meta-templates/notify-utility-templates.json`](../config/meta-templates/notify-utility-templates.json) (daily_summary, stock_alert, renewal_reminder, read_only_notice, payment_confirmation; fr/en; Meta names `notify_*_v1`). A test keeps it identical to the runtime copy. Submit them in Meta Business Manager, then list the approved `name:locale` pairs in `NOTIFY_META_APPROVED_TEMPLATES`.
