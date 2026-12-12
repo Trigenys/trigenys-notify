@@ -41,7 +41,7 @@ Errors: `{"error":{"code","message"}}`.
 - `PUT /v1/tenants/{tenant_id}` `{"product","channel":"waha|meta_cloud","enabled","locale","notify_to"}` — **channel switch is reversible at runtime, no redeploy**.
 - `GET /v1/tenants/{tenant_id}` → `{tenant_id, product, channel, enabled, locale, notify_to_set}`
 - `POST /v1/tenants/{tenant_id}/contacts` `{"phone":"+237…","action":"attach|detach"}` — 409 `contact_attached_elsewhere`.
-- `PUT|DELETE /v1/tenants/{tenant_id}/schedules/{shop_id}` — PUT pulls `GET {jobs_base_url}/v1/shops/{shop_id}/schedule` (`{"summary_time":"20:00","recipients":[…]}`); 404 there removes the schedule.
+- `PUT|DELETE /v1/tenants/{tenant_id}/schedules/{shop_id}` — PUT pulls `GET {jobs_base_url}/v1/shops/{shop_id}/schedule` (`{"summary_time":"20:00","recipients":[…]}`); only a 404 `{"error":{"code":"shop_not_found"}}` removes the schedule; any other 404 (platform error page, wrong route) answers `502 upstream_unreadable` and writes nothing.
 - `POST /v1/messages`
   ```json
   {"tenant_id":"acct-1","to":"+2376…","idempotency_key":"sale-42",

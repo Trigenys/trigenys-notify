@@ -31,6 +31,8 @@ const JOB_LEASE_MS=120000;
 /** A missed slot (Worker or cron outage) is still caught up within this delay, never later. */
 const CATCH_UP_MS=6*3600000;
 const SCHEDULE_REFRESH_MS=DAY_MS;
+/** Contract error code of GET /v1/shops/{id}/schedule for a shop the consumer does not know. */
+const UNKNOWN_SUBJECT='shop_not_found';
 const ENTITLEMENT_STATES=new Set(['trial','active','reminder','read_only','dormant']);
 
 export function scheduleOffsetMs(env:TenantJobsEnv):number {
@@ -68,6 +70,10 @@ export async function syncSchedule(env:TenantJobsEnv,db:NotifyDatabase,tenant:Te
     ?{status:409,body:{error:{code:'jobs_not_configured',message:'product jobs_base_url/jobs_token_env are not configured'}}}
     :{status:502,body:{error:{code:'upstream_unavailable',message:'the schedule could not be read; retry later'}}};
   if(res.status===404){
+    // Only the consumer's own "unknown shop" answer removes a schedule: a platform 404 (routing error page,
+    // e.g. Cloudflare 1042) is an outage and must never erase an existing schedule.
+    if(record(record(res.data)?.error)?.code!==UNKNOWN_SUBJECT)
+      return {status:502,body:{error:{code:'upstream_unreadable',message:'schedule endpoint answered 404 without shop_not_found; retry later'}}};
     await removeSchedule(db,tenant.tenant_id,subject,now);
     return {status:200,body:{tenant_id:tenant.tenant_id,subject_id:subject,enabled:false,removed:true}};
   }

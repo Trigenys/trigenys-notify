@@ -44,6 +44,29 @@ test('schedule sync is idempotent and the daily summary job is created once (Afr
   }finally{close();}
 });
 
+test('only a shop_not_found 404 removes a schedule; a platform 404 keeps it and answers 502',async()=>{
+  const {env,sqlite,close}=tenantEnv();
+  try{
+    await seed(env);
+    const put=async(http:typeof fetch)=>{
+      const res=(await handleTenantSchedules(req('/v1/tenants/acct-1/schedules/shop-1','PUT',undefined,asEli),env as never,
+        '/v1/tenants/acct-1/schedules/shop-1',http,NOW))!;
+      return {status:res.status,body:await res.json() as Record<string,any>};
+    };
+    await put(schedule('20:00').http);
+    const rows=()=>(sqlite.prepare('SELECT count(*) n FROM notify_schedules').get() as {n:number}).n;
+    assert.equal(rows(),1);
+    const page=await put(fakeHttp(()=>new Response('<html>error code: 1042</html>',{status:404,headers:{'content-type':'text/html'}})).http);
+    assert.equal(page.status,502);assert.equal(page.body.error.code,'upstream_unreadable');
+    const route=await put(fakeHttp(()=>Response.json({error:{code:'not_found'}},{status:404})).http);
+    assert.equal(route.status,502,'a JSON 404 with another code is not an unknown shop');
+    assert.equal(rows(),1,'the schedule survives platform and routing 404s');
+    const gone=await put(fakeHttp(()=>Response.json({error:{code:'shop_not_found',message:'Boutique inconnue.'}},{status:404})).http);
+    assert.equal(gone.status,200);assert.equal(gone.body.removed,true);
+    assert.equal(rows(),0);
+  }finally{close();}
+});
+
 test('a missed slot is caught up within the window, never days later',async()=>{
   const {env,close}=tenantEnv();
   try{
