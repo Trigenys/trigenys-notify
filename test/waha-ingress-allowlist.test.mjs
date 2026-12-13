@@ -7,10 +7,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 const MAIN_INSTANCE_ONLY=new Set(['waha-groups.ts','waha-watchdog.ts']);
 // Dated exceptions: paths the core calls that the doc lists as pending (not open in the ingress yet).
 // Remove an entry once its path is opened in the ingress and moved to the allowlist line of the doc.
-const PENDING_EXCEPTIONS={
-  '/api/{session}/chats/overview':'2026-12-13: #177 catch-up, closed in ingress v3 (lessons-learned 2026-12-13)',
-  '/api/{session}/chats/{number}@c.us/messages':'2026-12-13: #177 catch-up, closed in ingress v3 (lessons-learned 2026-12-13)',
-};
+const PENDING_EXCEPTIONS={};
 const lines=readFileSync(new URL('../docs/tenant-routing.md',import.meta.url),'utf8').split('\n');
 const paths=marker=>[...lines.find(l=>l.includes(marker)).matchAll(/`(?:GET|POST) (\/api\/[^`]+)`/g)].map(([,p])=>p);
 const pattern=p=>new RegExp('^'+p.replace(/[.]/g,'\\.').replace(/\{[^}]+\}/g,'[^/]+').replace(/…$/,'.+')+'$');
