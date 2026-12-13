@@ -22,6 +22,7 @@ import {handleTenantRegistry} from '../../src/core/tenant-registry.js';
 import {catchUpInbound} from '../../src/core/tenant-catchup.js';
 import {handleWahaInbound,handleMetaWebhook,handleMedia,cleanupInbound,type TenantInboundEnv} from '../../src/core/tenant-inbound.js';
 import {handleTenantMessages,cleanupOutbound} from '../../src/core/tenant-messages.js';
+import {handleOpsAlert,cleanupOpsAlerts} from '../../src/core/ops-alerts.js';
 import {handleTenantSchedules,handleEntitlementEvent,runTenantJobs,type TenantJobsEnv} from '../../src/core/tenant-jobs.js';
 
 type AssetFetcher = { fetch(request: Request): Promise<Response> };
@@ -137,6 +138,7 @@ export async function handleRequest(request: Request, env: Env, fetchImpl: typeo
     }
     if (path === "/v1/meta/webhook") return handleMetaWebhook(request,env,fetchImpl);
     if (path === "/v1/messages") return handleTenantMessages(request,env,fetchImpl);
+    if (path === "/v1/alerts") return handleOpsAlert(request,env,fetchImpl);
     if (path === "/v1/events/entitlement") return handleEntitlementEvent(request,env);
     if (path.startsWith("/v1/media/")) {
       if(env.NOTIFY_TENANTS_ENABLED!=='true'||request.method!=='GET')return reply({error:{code:"not_found",message:"not found"}},404);
@@ -337,7 +339,7 @@ export default {
       context.waitUntil(runTenantJobs(env,fetch,event.scheduledTime)
         .then(stats=>{if(stats.created||stats.ran)console.info('notify.tenant_jobs',stats);})
         .catch(()=>{console.warn('notify.tenant_jobs_unavailable');}));
-      context.waitUntil(Promise.all([cleanupInbound(db),cleanupOutbound(db)]).catch(()=>{
+      context.waitUntil(Promise.all([cleanupInbound(db),cleanupOutbound(db),cleanupOpsAlerts(db)]).catch(()=>{
         console.warn('notify.tenant_cleanup_unavailable');
       }));
     }

@@ -51,6 +51,16 @@ Errors: `{"error":{"code","message"}}`.
   - `meta_cloud`: free text/media inside the 24 h window; outside it a utility template is required (422 `template_required`) and must be listed in `NOTIFY_META_APPROVED_TEMPLATES` (422 `template_not_approved`).
   - 202 `{accepted:true, channel, mode, provider_message_id?}`; same key + same body → stored response with `duplicate:true`; same key + other body → 409 `idempotency_conflict`; concurrent → 409 `in_progress`.
 
+- `POST /v1/alerts` (operational alert from a caller to the operator, `src/core/ops-alerts.ts`)
+  ```json
+  {"severity":"warning"|"critical","code":"inbox_abandoned","summary":"≤500 chars","dedup_key":"eli:inbox:abandoned"}
+  ```
+  Same bearer as `/v1/messages`; header `X-Request-Id` (1–128 visible ASCII) is required.
+  - Delivered on the existing ops Telegram chat (`TELEGRAM_BOT_TOKEN` + `OPS_TELEGRAM_CHAT_ID`, already used by the WAHA watchdog), not on WhatsApp: the alert must still arrive when WhatsApp is the failing channel. Phone-like digit runs in `summary` are masked (`••12`); logs carry caller, code and state only.
+  - Dedup per `(caller, dedup_key)` for `NOTIFY_ALERT_WINDOW_S` seconds (optional, 60–86400, default 3600); state in `notify_ops_alerts` (migration 0019), rows older than 7 days purged by the cron.
+  - 202 `{state:"sent"}` (also for a retry with the same `X-Request-Id`); 200 `{state:"suppressed",window_s}` inside the window; 400 `invalid_request`/`invalid_json`; 401 `unauthorized`; 413 `body_too_large`; 503 `alert_channel_unavailable` (channel unset or Telegram refused; the window is reopened so a retry can deliver) or `storage_unavailable`; 404 when `NOTIFY_TENANTS_ENABLED` is off.
+  - WAHA outages are already alerted by the watchdog (same Telegram chat); callers should not report them again.
+
 ### Provider webhooks
 
 - WAHA: the existing `POST /v1/whatsapp/groups/webhook` route (WAHA HMAC unchanged). A session attached to a product is routed to that product; any other session keeps the historical staff path.
@@ -149,6 +159,7 @@ Rollback: remove the entry from `WAHA_INSTANCES_JSON` (or the endpoint attachmen
 
 1. `npx wrangler d1 migrations apply <db> --remote` (0017 is additive: new tables only).
    0018 rebuilds `notify_jobs` to widen its `kind` check, copying every row; apply it **before** the code that emits `payment_confirmation` is deployed, otherwise events with `payment_ref` get a 500 (Entitlement retries them, no message is lost).
+   0019 adds `notify_ops_alerts` (new table only); apply it before the code serving `/v1/alerts`.
 2. `wrangler secret put` each secret above; set vars in `wrangler.production.jsonc`; keep `NOTIFY_TENANTS_ENABLED=false`.
 3. Deploy; verify existing smoke tests.
 4. `PUT` product + endpoints with `?dry_run=1`, then without; `PUT` tenants; attach contacts.
