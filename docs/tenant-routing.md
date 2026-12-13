@@ -52,6 +52,16 @@ Errors: `{"error":{"code","message"}}`.
   - Optional `"list":{"title","button","description?","rows":[{"id","title","description?"}]}` (flat rows, one section headed by the title cut to 24 characters) or with `"sections":[{"title","rows":[...]}]` instead of `rows`. `text` is required (not with `media`/`template`) and is the list body unless `list.description` is set; only the list is sent: interactive list, `waha` only (`POST /api/sendList`, private chats). Bounds (in characters, an emoji counts as one): 1-10 sections, at most 10 rows in total, unique row ids `[A-Za-z0-9_.:@-]{1,160}`, title ≤ 60, button ≤ 20, section and row titles ≤ 24, row description ≤ 72, single-line labels. 202 `mode:"list"`; a WAHA refusal (4xx, 501) answers 422 `list_rejected`, `meta_cloud` answers 422 `list_unsupported`: the product sends its own text fallback, Notify never sends one. 5xx/429/network: 503 `provider_unavailable` as for text.
   - 202 `{accepted:true, channel, mode, provider_message_id?}`; same key + same body → stored response with `duplicate:true`; same key + other body → 409 `idempotency_conflict`; concurrent → 409 `in_progress`.
 
+- `POST /v1/alerts` (operational alert from a caller to the operator, `src/core/ops-alerts.ts`)
+  ```json
+  {"severity":"warning"|"critical","code":"inbox_abandoned","summary":"≤500 chars","dedup_key":"eli:inbox:abandoned"}
+  ```
+  Same bearer as `/v1/messages`; header `X-Request-Id` (1–128 visible ASCII) is required.
+  - Delivered on the existing ops Telegram chat (`TELEGRAM_BOT_TOKEN` + `OPS_TELEGRAM_CHAT_ID`, already used by the WAHA watchdog), not on WhatsApp: the alert must still arrive when WhatsApp is the failing channel. Phone-like digit runs in `summary` are masked (`••12`); logs carry caller, code and state only.
+  - Dedup per `(caller, dedup_key)` for `NOTIFY_ALERT_WINDOW_S` seconds (optional, 60–86400, default 3600); state in `notify_ops_alerts` (migration 0019), rows older than 7 days purged by the cron.
+  - 202 `{state:"sent"}` (also for a retry with the same `X-Request-Id`); 200 `{state:"suppressed",window_s}` inside the window; 400 `invalid_request`/`invalid_json`; 401 `unauthorized`; 413 `body_too_large`; 503 `alert_channel_unavailable` (channel unset or Telegram refused; the window is reopened so a retry can deliver) or `storage_unavailable`; 404 when `NOTIFY_TENANTS_ENABLED` is off.
+  - WAHA outages are already alerted by the watchdog (same Telegram chat); callers should not report them again.
+
 ### Provider webhooks
 
 - WAHA: the existing `POST /v1/whatsapp/groups/webhook` route (WAHA HMAC unchanged). A session attached to a product is routed to that product; any other session keeps the historical staff path.
@@ -152,6 +162,7 @@ Rollback: remove the entry from `WAHA_INSTANCES_JSON` (or the endpoint attachmen
 
 1. `npx wrangler d1 migrations apply <db> --remote` (0017 is additive: new tables only).
    0018 rebuilds `notify_jobs` to widen its `kind` check, copying every row; apply it **before** the code that emits `payment_confirmation` is deployed, otherwise events with `payment_ref` get a 500 (Entitlement retries them, no message is lost).
+   0019 adds `notify_ops_alerts` (new table only); apply it before the code serving `/v1/alerts`.
 2. `wrangler secret put` each secret above; set vars in `wrangler.production.jsonc`; keep `NOTIFY_TENANTS_ENABLED=false`.
 3. Deploy; verify existing smoke tests.
 4. `PUT` product + endpoints with `?dry_run=1`, then without; `PUT` tenants; attach contacts.
