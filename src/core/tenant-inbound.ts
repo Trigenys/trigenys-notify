@@ -30,7 +30,10 @@ export interface InboundMessage {
   type:InboundType;text?:string;media?:{ref:string;mime:string};receivedAtMs:number;
   /** Quoted message: `messageId` has the format of the `provider_message_id` Notify returns for an outbound send. */
   replyTo?:{messageId:string;text?:string};
+  /** Choice in an interactive list: the row id the product sent and the id of the list message (WAHA only). */
+  listReply?:{selectedRowId:string;stanzaId?:string};
 }
+const ROW_ID=/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,159}$/;
 export const INBOUND_LEASE_MS=60000;
 const FORWARD_TIMEOUT_MS=10000;
 const MEDIA_MAX_BYTES=16*1024*1024;
@@ -76,9 +79,13 @@ export async function parseWahaInbound(data:unknown,env:TenantInboundEnv,http:ty
   const quotedId=wahaMessageKeyId(quoted?.id)
     ??wahaMessageKeyId(record(record(raw?.extendedTextMessage)?.contextInfo)?.stanzaId);
   const quotedText=typeof quoted?.body==='string'&&quoted.body?quoted.body.slice(0,REPLY_TEXT_MAX):undefined;
+  const list=record(raw?.listResponseMessage);
+  const rowId=record(list?.singleSelectReply)?.selectedRowId;
+  const listStanza=wahaMessageKeyId(record(list?.contextInfo)?.stanzaId);
   return {channel:'waha',endpoint:d.session,messageId,phone:'+'+digits,...(name?{name}:{}),type,
     ...(body?{text:body}:{}),...(ref?{media:ref}:{}),receivedAtMs:seconds(p.timestamp,now),
-    ...(quotedId?{replyTo:{messageId:quotedId,...(quotedText?{text:quotedText}:{})}}:{})};
+    ...(quotedId?{replyTo:{messageId:quotedId,...(quotedText?{text:quotedText}:{})}}:{}),
+    ...(typeof rowId==='string'&&ROW_ID.test(rowId)?{listReply:{selectedRowId:rowId,...(listStanza?{stanzaId:listStanza}:{})}}:{})};
 }
 
 /** Meta Cloud API `messages` change value: one entry per message. Statuses are ignored. */
@@ -202,6 +209,7 @@ export async function inboundBody(env:TenantInboundEnv,origin:string,m:InboundMe
   return {tenant_id:tenantId,channel:m.channel,message_id:m.messageId,from:{phone:m.phone,...(m.name?{name:m.name}:{})},
     type,...(m.text!==undefined?{text:m.text}:{}),...(media?{media_url:media,media_mime:m.media!.mime}:{}),
     ...(m.replyTo?{reply_to:{message_id:m.replyTo.messageId,...(m.replyTo.text!==undefined?{text:m.replyTo.text}:{})}}:{}),
+    ...(m.listReply?{list_reply:{selected_row_id:m.listReply.selectedRowId,...(m.listReply.stanzaId?{stanza_id:m.listReply.stanzaId}:{})}}:{}),
     received_at:localIso(m.receivedAtMs)};
 }
 
