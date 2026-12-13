@@ -209,7 +209,7 @@ export async function inboundBody(env:TenantInboundEnv,origin:string,m:InboundMe
   return {tenant_id:tenantId,channel:m.channel,message_id:m.messageId,from:{phone:m.phone,...(m.name?{name:m.name}:{})},
     type,...(m.text!==undefined?{text:m.text}:{}),...(media?{media_url:media,media_mime:m.media!.mime}:{}),
     ...(m.replyTo?{reply_to:{message_id:m.replyTo.messageId,...(m.replyTo.text!==undefined?{text:m.replyTo.text}:{})}}:{}),
-    ...(m.listReply?{list_reply:{selected_row_id:m.listReply.selectedRowId,...(m.listReply.stanzaId?{stanza_id:m.listReply.stanzaId}:{})}}:{}),
+    ...(m.listReply?{selected_row_id:m.listReply.selectedRowId,...(m.listReply.stanzaId?{stanza_id:m.listReply.stanzaId}:{})}:{}),
     received_at:localIso(m.receivedAtMs)};
 }
 

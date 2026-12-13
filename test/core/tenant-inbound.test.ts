@@ -164,7 +164,7 @@ test('WAHA quoted reply: reply_to carries the quoted provider id and its text (<
   }finally{close();}
 });
 
-test('WAHA list choice: list_reply carries the row id and the list message id, text stays the row title',async()=>{
+test('WAHA list choice: selected_row_id carries the row id and the list message id, text stays the row title',async()=>{
   const {env,close}=tenantEnv();
   try{
     await seed(env);
@@ -175,10 +175,10 @@ test('WAHA list choice: list_reply carries the row id and the list message id, t
     await handleWahaInbound(choice('false_237600000012@c.us_3EB0LIST000001','menu.sales'),env as never,'https://notify.test',http,NOW);
     await handleWahaInbound(choice('false_237600000012@c.us_3EB0LIST000002','bad id with spaces'),env as never,'https://notify.test',http,NOW);
     const [picked,invalid]=calls.map(c=>JSON.parse(String(c.init!.body)));
-    assert.deepEqual(picked.list_reply,{selected_row_id:'menu.sales',stanza_id:'3EB0A1B2C3D4E5F60718'});
+    assert.equal(picked.selected_row_id,'menu.sales');assert.equal(picked.stanza_id,'3EB0A1B2C3D4E5F60718');
     assert.equal(picked.text,'Ventes du jour','current consumers still read the row title');
     assert.equal('reply_to' in picked,false);
-    assert.equal('list_reply' in invalid,false,'an unexpected row id is not forwarded');
+    assert.equal('selected_row_id' in invalid,false,'an unexpected row id is not forwarded');
     assert.equal(invalid.text,'Ventes du jour');
   }finally{close();}
 });

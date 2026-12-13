@@ -35,7 +35,7 @@ export interface SendRequest {
   /** Interactive list; `text` is its body. Absent = historical request. */
   list?:TenantList;
 }
-export interface TenantList {title:string;button:string;sections:{title:string;rows:{id:string;title:string;description?:string}[]}[]}
+export interface TenantList {title:string;button:string;description?:string;sections:{title:string;rows:{id:string;title:string;description?:string}[]}[]}
 export interface SendOutcome {status:number;body:Record<string,unknown>}
 
 const KEY=/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,159}$/;
@@ -43,18 +43,21 @@ const MEDIA_MIME=/^(image\/(png|jpeg|webp)|audio\/(ogg|mpeg|mp4|aac|amr)|applica
 const LEASE_MS=60000;
 const MAX_ATTEMPTS=5;
 const LABEL=/^[^\u0000-\u001f\u007f]+$/;
-const label=(v:unknown,max:number):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&LABEL.test(v);
+const label=(v:unknown,max:number):v is string=>typeof v==='string'&&v.trim().length>0&&[...v].length<=max&&LABEL.test(v);
 const only=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).every(k=>keys.includes(k));
 
 /** WhatsApp list bounds: 1-10 sections, at most 10 rows in total, short single-line labels, unique row ids. */
 function parseList(value:unknown):TenantList|string {
   const l=record(value);
-  if(!l||!only(l,['title','button','sections']))return 'list must be {title, button, sections}';
+  if(!l||!only(l,['title','button','description','rows','sections'])||(l.rows===undefined)===(l.sections===undefined))
+    return 'list must be {title, button, description?, rows | sections}';
   if(!label(l.title,60))return 'list.title must be 1-60 characters on one line';
   if(!label(l.button,20))return 'list.button must be 1-20 characters on one line';
-  const sections=Array.isArray(l.sections)?l.sections.map(record):[];
+  if(l.description!==undefined&&!label(l.description,1024))return 'list.description must be 1-1024 characters';
+  // Flat rows = one section headed by the list title (WhatsApp needs a section).
+  const sections=l.rows!==undefined?[{title:[...l.title].slice(0,24).join('').trim(),rows:l.rows}]:Array.isArray(l.sections)?l.sections.map(record):[];
   if(!sections.length||sections.length>10)return 'list.sections must hold 1-10 sections';
-  const out:TenantList={title:l.title,button:l.button,sections:[]},ids=new Set<string>();
+  const out:TenantList={title:l.title,button:l.button,...(l.description!==undefined?{description:l.description as string}:{}),sections:[]},ids=new Set<string>();
   for(const s of sections){
     if(!s||!only(s,['title','rows'])||!label(s.title,24)||!Array.isArray(s.rows)||!s.rows.length)
       return 'each list section needs a title (1-24 characters) and rows';
@@ -200,13 +203,13 @@ async function sendWaha(env:TenantMessagesEnv,db:NotifyDatabase,tenant:TenantRow
       try{
         const response=await http(endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(25000),
           headers:{'content-type':'application/json',accept:'application/json',...wahaAuthHeaders(waha)},
-          body:JSON.stringify({session,chatId,message:{title:req.list.title,description:req.text,button:req.list.button,
+          body:JSON.stringify({session,chatId,message:{title:req.list.title,description:req.list.description??req.text,button:req.list.button,
             sections:req.list.sections.map(s=>({title:s.title,rows:s.rows.map(r=>({rowId:r.id,title:r.title,description:r.description??null}))}))}})});
         if(response.ok)return accepted('waha','list',await wahaResponseMessageId(response)??undefined);
         // 501 = the WAHA engine does not implement lists: a definitive refusal, the caller sends its text fallback.
         return (response.status>=500&&response.status!==501)||response.status===429||response.status===408
           ?failed('retry',503,'provider_unavailable','WhatsApp (WAHA) is unavailable; retry later',30)
-          :failed('rejected',502,'list_rejected','WhatsApp (WAHA) refused the list; send it as text');
+          :failed('rejected',422,'list_rejected','WhatsApp (WAHA) refused the list; send it as text');
       }catch{return failed('retry',503,'provider_unavailable','WhatsApp (WAHA) is unavailable; retry later',30);}
     }
     return fromDelivery(await sendWahaText(target,plainText(req,tenant,false),http));
