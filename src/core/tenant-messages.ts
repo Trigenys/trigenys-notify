@@ -32,18 +32,53 @@ export interface SendRequest {
   tenant_id:string;to:string;idempotency_key:string;text?:string;
   media?:{url:string;mime:string;caption?:string};
   template?:{name:TemplateName;params:Record<string,unknown>};
+  /** Interactive list; `text` is its body. Absent = historical request. */
+  list?:TenantList;
 }
+export interface TenantList {title:string;button:string;description?:string;sections:{title:string;rows:{id:string;title:string;description?:string}[]}[]}
 export interface SendOutcome {status:number;body:Record<string,unknown>}
 
 const KEY=/^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,159}$/;
 const MEDIA_MIME=/^(image\/(png|jpeg|webp)|audio\/(ogg|mpeg|mp4|aac|amr)|application\/pdf)$/;
 const LEASE_MS=60000;
 const MAX_ATTEMPTS=5;
+const LABEL=/^[^\u0000-\u001f\u007f]+$/;
+const label=(v:unknown,max:number):v is string=>typeof v==='string'&&v.trim().length>0&&[...v].length<=max&&LABEL.test(v);
+const only=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).every(k=>keys.includes(k));
+
+/** WhatsApp list bounds: 1-10 sections, at most 10 rows in total, short single-line labels, unique row ids. */
+function parseList(value:unknown):TenantList|string {
+  const l=record(value);
+  if(!l||!only(l,['title','button','description','rows','sections'])||(l.rows===undefined)===(l.sections===undefined))
+    return 'list must be {title, button, description?, rows | sections}';
+  if(!label(l.title,60))return 'list.title must be 1-60 characters on one line';
+  if(!label(l.button,20))return 'list.button must be 1-20 characters on one line';
+  if(l.description!==undefined&&!label(l.description,1024))return 'list.description must be 1-1024 characters';
+  // Flat rows = one section headed by the list title (WhatsApp needs a section).
+  const sections=l.rows!==undefined?[{title:[...l.title].slice(0,24).join('').trim(),rows:l.rows}]:Array.isArray(l.sections)?l.sections.map(record):[];
+  if(!sections.length||sections.length>10)return 'list.sections must hold 1-10 sections';
+  const out:TenantList={title:l.title,button:l.button,...(l.description!==undefined?{description:l.description as string}:{}),sections:[]},ids=new Set<string>();
+  for(const s of sections){
+    if(!s||!only(s,['title','rows'])||!label(s.title,24)||!Array.isArray(s.rows)||!s.rows.length)
+      return 'each list section needs a title (1-24 characters) and rows';
+    const rows:TenantList['sections'][number]['rows']=[];
+    for(const r of s.rows.map(record)){
+      if(!r||!only(r,['id','title','description'])||typeof r.id!=='string'||!KEY.test(r.id)||ids.has(r.id))
+        return 'list row ids must be unique (1-160 chars [A-Za-z0-9_.:@-])';
+      if(!label(r.title,24))return 'list row titles must be 1-24 characters on one line';
+      if(r.description!==undefined&&!label(r.description,72))return 'list row descriptions must be 1-72 characters on one line';
+      ids.add(r.id);
+      rows.push({id:r.id,title:r.title,...(r.description!==undefined?{description:r.description as string}:{})});
+    }
+    out.sections.push({title:s.title,rows});
+  }
+  return ids.size>10?'a list holds at most 10 rows in total':out;
+}
 
 export function parseSendRequest(value:unknown):{request:SendRequest}|{error:string} {
   const v=record(value);
   if(!v)return {error:'body must be a JSON object'};
-  const allowed=new Set(['tenant_id','to','idempotency_key','text','media','template']);
+  const allowed=new Set(['tenant_id','to','idempotency_key','text','media','template','list']);
   const extra=Object.keys(v).find(k=>!allowed.has(k));
   if(extra)return {error:`unknown field ${extra}`};
   if(typeof v.tenant_id!=='string'||!v.tenant_id)return {error:'tenant_id is required'};
@@ -69,6 +104,12 @@ export function parseSendRequest(value:unknown):{request:SendRequest}|{error:str
     const values=templateValues(t.name,t.params);
     if('invalid' in values)return {error:`template.params.${values.invalid} is missing or invalid`};
     out.template={name:t.name,params:record(t.params)!};
+  }
+  if(v.list!==undefined){
+    const list=parseList(v.list);
+    if(typeof list==='string')return {error:list};
+    if(!out.text||out.media||out.template)return {error:'list requires text (the list body) and excludes media and template'};
+    out.list=list;
   }
   if(!out.text&&!out.media&&!out.template)return {error:'one of text, media or template is required'};
   return {request:out};
@@ -157,6 +198,20 @@ async function sendWaha(env:TenantMessagesEnv,db:NotifyDatabase,tenant:TenantRow
           :failed('rejected',502,'provider_rejected','WhatsApp (WAHA) rejected the media');
       }catch{return failed('retry',503,'provider_unavailable','WhatsApp (WAHA) is unavailable; retry later',30);}
     }
+    if(req.list){
+      const endpoint=new URL('/api/sendList',httpsOrigin(waha.baseUrl)).href;
+      try{
+        const response=await http(endpoint,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(25000),
+          headers:{'content-type':'application/json',accept:'application/json',...wahaAuthHeaders(waha)},
+          body:JSON.stringify({session,chatId,message:{title:req.list.title,description:req.list.description??req.text,button:req.list.button,
+            sections:req.list.sections.map(s=>({title:s.title,rows:s.rows.map(r=>({rowId:r.id,title:r.title,description:r.description??null}))}))}})});
+        if(response.ok)return accepted('waha','list',await wahaResponseMessageId(response)??undefined);
+        // 501 = the WAHA engine does not implement lists: a definitive refusal, the caller sends its text fallback.
+        return (response.status>=500&&response.status!==501)||response.status===429||response.status===408
+          ?failed('retry',503,'provider_unavailable','WhatsApp (WAHA) is unavailable; retry later',30)
+          :failed('rejected',422,'list_rejected','WhatsApp (WAHA) refused the list; send it as text');
+      }catch{return failed('retry',503,'provider_unavailable','WhatsApp (WAHA) is unavailable; retry later',30);}
+    }
     return fromDelivery(await sendWahaText(target,plainText(req,tenant,false),http));
   }finally{await releaseTransport(db,reservation.id);}
 }
@@ -165,6 +220,7 @@ function approvedTemplates(env:TenantMessagesEnv):Set<string> {
   return new Set((env.NOTIFY_META_APPROVED_TEMPLATES??'').split(',').map(s=>s.trim()).filter(Boolean));
 }
 async function sendMeta(env:TenantMessagesEnv,db:NotifyDatabase,tenant:TenantRow,req:SendRequest,http:typeof fetch,now:number):Promise<Sent> {
+  if(req.list)return failed('rejected',422,'list_unsupported','interactive lists are sent on the WAHA channel only; send it as text');
   const phoneId=await endpointFor(db,tenant.product,'meta_cloud')??env.META_CLOUD_PHONE_NUMBER_ID;
   const token=env.META_CLOUD_ACCESS_TOKEN,version=env.META_CLOUD_API_VERSION;
   if(!token||token.length<16||!version||!/^v\d{1,3}\.\d{1,2}$/.test(version)||!phoneId||!/^\d{1,32}$/.test(phoneId))

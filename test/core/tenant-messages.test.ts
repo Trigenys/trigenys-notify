@@ -91,3 +91,80 @@ test('requests are validated and scoped to the caller products',async()=>{
     assert.equal(calls.length,0);
   }finally{close();}
 });
+
+const menu={title:'Menu',button:'Choisir',sections:[{title:'Boutique',rows:[
+  {id:'menu.sales',title:'Ventes du jour',description:'Total et articles'},{id:'menu.stock',title:'Stock'}]}]};
+
+test('WAHA list: sent once through /api/sendList with the row ids; a WAHA refusal is a clear list_rejected',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp(()=>Response.json({id:'true_237600000012@c.us_3EB0A1B2C3D4E5F60718'}));
+    const body={tenant_id:'acct-1',to:OWNER,idempotency_key:'menu-1',text:'Que voulez-vous voir ?',list:menu};
+    const sent=await send(env,body,http);
+    assert.equal(sent.status,202);assert.equal(sent.body.mode,'list');
+    assert.equal(sent.body.provider_message_id,'3EB0A1B2C3D4E5F60718','matches stanza_id on the choice');
+    assert.equal(calls.length,1);assert.equal(calls[0].url,'https://waha.test/api/sendList');
+    const payload=JSON.parse(String(calls[0].init!.body));
+    assert.equal(payload.chatId,OWNER.slice(1)+'@c.us');
+    assert.deepEqual(payload.message,{title:'Menu',description:'Que voulez-vous voir ?',button:'Choisir',sections:[{title:'Boutique',rows:[
+      {rowId:'menu.sales',title:'Ventes du jour',description:'Total et articles'},{rowId:'menu.stock',title:'Stock',description:null}]}]});
+    assert.equal((await send(env,body,http)).body.duplicate,true);assert.equal(calls.length,1);
+
+    for(const [status,code,answered] of [[400,'list_rejected',422],[501,'list_rejected',422],[503,'provider_unavailable',503]] as const){
+      const refused=fakeHttp(()=>new Response('{}',{status}));
+      const r=await send(env,{...body,idempotency_key:`menu-${status}`},refused.http);
+      assert.equal(r.body.error.code,code,`WAHA ${status}`);assert.equal(r.status,answered);
+      assert.equal(refused.calls.length,1,'never doubled as text by Notify');
+    }
+  }finally{close();}
+});
+
+test('list is validated and refused on Meta; requests without list are unchanged',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp();
+    const base={tenant_id:'acct-1',to:OWNER,idempotency_key:'k',text:'x'};
+    const rows=(n:number)=>Array.from({length:n},(_,i)=>({id:`r${i}`,title:`Ligne ${i}`}));
+    for(const list of [
+      {...menu,sections:[{title:'S',rows:rows(11)}]},
+      {...menu,sections:[{title:'S',rows:[{id:'a',title:'x'.repeat(25)}]}]},
+      {...menu,sections:[{title:'S',rows:[{id:'a',title:'A'},{id:'a',title:'B'}]}]},
+      {...menu,button:'x'.repeat(21)},
+      {...menu,sections:[]},
+      {...menu,extra:1},
+      {...menu,rows:[{id:'a',title:'A'}]},
+    ])assert.equal((await send(env,{...base,list},http)).status,400,JSON.stringify(list).slice(0,80));
+    const {text:_,...noText}=base;
+    assert.equal((await send(env,{...noText,list:menu},http)).status,400,'the list body (text) is required');
+    assert.equal(calls.length,0);
+  }finally{close();}
+  const meta=tenantEnv();
+  try{
+    await seed(meta.env,'meta_cloud');
+    const {http,calls}=fakeHttp();
+    const r=await send(meta.env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'m',text:'x',list:menu},http);
+    assert.equal(r.status,422);assert.equal(r.body.error.code,'list_unsupported');
+    assert.equal(calls.length,0);
+  }finally{meta.close();}
+});
+
+test('flat rows (Eli shape): one section, emoji titles counted by character, optional description replaces text',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp(()=>Response.json({id:'true_237600000012@c.us_3EB0'}));
+    const title='1. 💰 Vente du jour ok';
+    assert.equal([...title].length<=24&&title.length>[...title].length,true);
+    const list={title:'Menu — Boutique Centre Ville',button:'Choisir',rows:[{id:'nav:main:sale:a1b2c3',title},{id:'nav:main:stock:a1b2c3',title:'2. 📦 Stock'}]};
+    const sent=await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'flat',text:'1. Vente\n2. Stock',list},http);
+    assert.equal(sent.status,202);
+    const m=JSON.parse(String(calls[0].init!.body)).message;
+    assert.equal(m.description,'1. Vente\n2. Stock');
+    assert.deepEqual(m.sections,[{title:'Menu — Boutique Centre V',rows:[
+      {rowId:'nav:main:sale:a1b2c3',title,description:null},{rowId:'nav:main:stock:a1b2c3',title:'2. 📦 Stock',description:null}]}]);
+    await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'flat-2',text:'1. Vente',list:{...list,description:'Que voulez-vous faire ?'}},http);
+    assert.equal(JSON.parse(String(calls[1].init!.body)).message.description,'Que voulez-vous faire ?');
+  }finally{close();}
+});
