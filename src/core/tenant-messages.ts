@@ -152,8 +152,9 @@ async function settleOutbound(db:NotifyDatabase,req:SendRequest,token:string,sta
 type Sent={state:'sent'|'retry'|'rejected'|'uncertain';outcome:SendOutcome};
 const accepted=(channel:string,mode:string,providerMessageId?:string):Sent=>({state:'sent',outcome:{status:202,
   body:{accepted:true,channel,mode,...(providerMessageId?{provider_message_id:providerMessageId}:{})}}});
-const failed=(state:Sent['state'],status:number,code:string,message:string,retryAfter?:number):Sent=>({state,outcome:{status,
-  body:{error:{code,message},...(retryAfter?{retry_after_s:retryAfter}:{})}}});
+// providerStatus keeps the provider's HTTP status in the stored response, so a refusal is diagnosed from D1 alone.
+const failed=(state:Sent['state'],status:number,code:string,message:string,retryAfter?:number,providerStatus?:number):Sent=>({state,outcome:{status,
+  body:{error:{code,message,...(providerStatus?{provider_status:providerStatus}:{})},...(retryAfter?{retry_after_s:retryAfter}:{})}}});
 
 async function endpointFor(db:NotifyDatabase,product:string,channel:'waha'|'meta_cloud'):Promise<string|null> {
   const row=await db.prepare(`SELECT endpoint FROM notify_inbound_endpoints WHERE product=?1 AND channel=?2 ORDER BY endpoint LIMIT 1`)
@@ -209,7 +210,7 @@ async function sendWaha(env:TenantMessagesEnv,db:NotifyDatabase,tenant:TenantRow
         // 501 = the WAHA engine does not implement lists: a definitive refusal, the caller sends its text fallback.
         return (response.status>=500&&response.status!==501)||response.status===429||response.status===408
           ?failed('retry',503,'provider_unavailable','WhatsApp (WAHA) is unavailable; retry later',30)
-          :failed('rejected',422,'list_rejected','WhatsApp (WAHA) refused the list; send it as text');
+          :failed('rejected',422,'list_rejected','WhatsApp (WAHA) refused the list; send it as text',undefined,response.status);
       }catch{return failed('retry',503,'provider_unavailable','WhatsApp (WAHA) is unavailable; retry later',30);}
     }
     return fromDelivery(await sendWahaText(target,plainText(req,tenant,false),http));
