@@ -49,6 +49,7 @@ Errors: `{"error":{"code","message"}}`.
   ```
   - `waha`: direct send (template rendered as text in the tenant locale; media sent as a link unless `WAHA_SEND_MEDIA=true`).
   - `meta_cloud`: free text/media inside the 24 h window; outside it a utility template is required (422 `template_required`) and must be listed in `NOTIFY_META_APPROVED_TEMPLATES` (422 `template_not_approved`).
+  - Optional `"list":{"title","button","description?","rows":[{"id","title","description?"}]}` (flat rows, one section headed by the title cut to 24 characters) or with `"sections":[{"title","rows":[...]}]` instead of `rows`. `text` is required (not with `media`/`template`) and is the list body unless `list.description` is set; only the list is sent: interactive list, `waha` only (`POST /api/sendList`, private chats). Bounds (in characters, an emoji counts as one): 1-10 sections, at most 10 rows in total, unique row ids `[A-Za-z0-9_.:@-]{1,160}`, title ≤ 60, button ≤ 20, section and row titles ≤ 24, row description ≤ 72, single-line labels. 202 `mode:"list"`; a WAHA refusal (4xx, 501) answers 422 `list_rejected`, `meta_cloud` answers 422 `list_unsupported`: the product sends its own text fallback, Notify never sends one. 5xx/429/network: 503 `provider_unavailable` as for text.
   - 202 `{accepted:true, channel, mode, provider_message_id?}`; same key + same body → stored response with `duplicate:true`; same key + other body → 409 `idempotency_conflict`; concurrent → 409 `in_progress`.
 
 - `POST /v1/alerts` (operational alert from a caller to the operator, `src/core/ops-alerts.ts`)
@@ -71,11 +72,13 @@ Each inbound message is claimed once on `(channel, message_id)` and forwarded:
 ```
 POST {inbound_url}
 X-Timestamp: <unix s>   X-Signature: sha256=hex(HMAC(secret, ts + "." + raw))   X-Request-Id: inbound:{channel}:{message_id}
-{"message_id","channel","tenant_id"|null,"from":{"phone","name?"},"type":"text|image|audio","text?","media_url?","media_mime?","reply_to?":{"message_id","text?"},"received_at"}
+{"message_id","channel","tenant_id"|null,"from":{"phone","name?"},"type":"text|image|audio","text?","media_url?","media_mime?","reply_to?":{"message_id","text?"},"selected_row_id?","stanza_id?","received_at"}
 ```
 
 A non-2xx/timeout answer marks the claim `failed` and Notify answers 503 so the provider retries; a duplicate is never forwarded twice. `received_at` is local time (`NOTIFY_SCHEDULE_UTC_OFFSET`, default `+01:00`).
 `reply_to` (optional, absent when the message quotes nothing) identifies the quoted message: `message_id` has exactly the format of the `provider_message_id` Notify returns for an outbound send (WAHA: the WhatsApp key id, e.g. `3EB0…`; Meta: the `wamid.…`), so a product can match it against its own sent messages. `text` is the quoted text (WAHA only, at most 1000 characters).
+
+`selected_row_id` and `stanza_id` (optional, WAHA only, absent otherwise) are set when the message is a choice in an interactive list: `selected_row_id` is the row `id` the product sent, `stanza_id` the `provider_message_id` of the list message. `text` stays the row title, so consumers that ignore them are unchanged.
 WhatsApp HD photos and videos arrive as two messages (standard copy, then an HD copy linked by `messageAssociation` HD_IMAGE/HD_VIDEO_DUAL_UPLOAD). The HD copy carries its parent's `message_id`, so only the first copy received is forwarded (in practice the standard one); the other is a duplicate.
 **History catch-up (WAHA only).** When a number becomes routable — attached to an enabled tenant (`POST /v1/tenants/{id}/contacts`, `attach` that changes something), or its tenant goes from disabled to enabled (`PUT /v1/tenants/{id}`, never on `dry_run`) — Notify reads from WAHA the private messages that number sent in the last 24 h (at most the 10 newest, `fromMe` excluded) and forwards them oldest first through the same path, with the same `message_id`. The `(channel, message_id)` claim makes it idempotent: a message already forwarded live, or by an earlier catch-up, is a duplicate. It runs after the response (`waitUntil`, best effort, about 20 s): it stops at the first product failure and resumes on the next trigger. Notify stores no content; logs carry only `notify.inbound_catchup` with the masked number and counters. A product with Meta endpoints only has nothing to catch up (Meta keeps no history).
 Media are exposed through `GET /v1/media/{token}`: signed (`NOTIFY_MEDIA_URL_KEY`), expiring (`NOTIFY_MEDIA_URL_TTL_S`, default 3600 s), proxied from the provider; the provider URL is never disclosed.
