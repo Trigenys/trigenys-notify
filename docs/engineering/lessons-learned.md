@@ -139,3 +139,11 @@ Before risky work that resembles a known incident, search this file first.
 - Cause: the production Worker lacked the `global_fetch_strictly_public` compatibility flag, so its `fetch` to another Worker's `workers.dev` on the same account failed with a Cloudflare 1042 page (404). `syncSchedule` treated any 404 as "shop unknown" and deleted the schedule, so a routing fault silently erased data.
 - Resolution: the flag is enabled in `wrangler.production.jsonc`; only a 404 `{"error":{"code":"shop_not_found"}}` removes a schedule, any other 404 answers `502 upstream_unreadable` without writing.
 - Prevention: `test/core/tenant-jobs.test.ts` checks that an HTML 404 and a JSON 404 with another code keep the row, and that `shop_not_found` removes it. A destructive branch driven by an upstream status must require the upstream's own error code, never the bare status.
+
+## 2026-12-13 — A new WAHA path must be opened in the tunnel ingress
+
+- Context: right after #179 went live, Eli's first interactive list got `422 list_rejected`. WAHA logged no `/api/sendList` request. The text fallback worked. A check of the other paths found that the history catch-up from #177 (`/chats/overview`, `/chats/{number}@c.us/messages`) also never reached the bot instance: it returned nothing, without any error.
+- Cause: the extra WAHA instance is reachable only through a Cloudflare Tunnel whose ingress filters by path and answers `404` to everything else. Two PRs added outbound WAHA paths without updating the documented allowlist or the ingress. Unit tests mock `fetch`, so they could not see it.
+- Resolution: `POST /api/sendList` was added to the tunnel ingress after explicit approval (config version 2 → 3, backup kept). The catch-up paths are documented but wait for their own approval.
+- Prevention: `test/waha-ingress-allowlist.test.mjs` fails when `src/core` calls an `/api/…` path that is missing from the allowlist in `docs/tenant-routing.md`. Changing that list means changing the ingress in the same rollout.
+- Lesson: when a network filter sits in front of a provider, a contract test must tie the code's outbound paths to the filter's allowlist; mocked HTTP tests never cover it.

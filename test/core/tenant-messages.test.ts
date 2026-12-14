@@ -115,6 +115,7 @@ test('WAHA list: sent once through /api/sendList with the row ids; a WAHA refusa
       const refused=fakeHttp(()=>new Response('{}',{status}));
       const r=await send(env,{...body,idempotency_key:`menu-${status}`},refused.http);
       assert.equal(r.body.error.code,code,`WAHA ${status}`);assert.equal(r.status,answered);
+      assert.equal(r.body.error.provider_status,answered===422?status:undefined,'the WAHA status is kept for diagnosis');
       assert.equal(refused.calls.length,1,'never doubled as text by Notify');
     }
   }finally{close();}
