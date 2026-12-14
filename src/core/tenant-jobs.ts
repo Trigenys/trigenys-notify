@@ -151,11 +151,13 @@ export async function materializeSummaries(env:TenantJobsEnv,db:NotifyDatabase,n
       for(const slot of slots){
         const due=localTimeToUtc(date,slot.time,offset);
         if(due>now||now-due>CATCH_UP_MS)continue;
-        const key=`summary:${row.tenant_id}:${row.subject_id}:${slot.period}:${date}`;
+        // week/month cover the closed period: its last included day is the day before the slot (key and payload alike).
+        const periodDate=slot.period==='day'?date:localDate(Date.parse(date+'T00:00:00Z')-DAY_MS,0);
+        const key=`summary:${row.tenant_id}:${row.subject_id}:${slot.period}:${periodDate}`;
         const inserted=await db.prepare(`INSERT INTO notify_jobs(job_key,tenant_id,kind,due_at_ms,payload_json,state,attempts,
           lease_until_ms,created_at_ms,updated_at_ms) VALUES(?1,?2,'summary',?3,?4,'pending',0,0,?5,?5)
           ON CONFLICT(job_key) DO NOTHING RETURNING job_key`)
-          .bind(key,row.tenant_id,due,JSON.stringify({shop_id:row.subject_id,period:slot.period,date}),now).first<{job_key:string}>();
+          .bind(key,row.tenant_id,due,JSON.stringify({shop_id:row.subject_id,period:slot.period,date:periodDate}),now).first<{job_key:string}>();
         if(inserted)created++;
       }
     }

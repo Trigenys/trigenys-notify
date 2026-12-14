@@ -79,6 +79,68 @@ test('a missed slot is caught up within the window, never days later',async()=>{
   }finally{close();}
 });
 
+// week/month: date = last included day of the closed period (the day before the slot), never the slot day.
+async function periodicEnv(summaries:Record<string,string>,time='20:00'){
+  const t=tenantEnv();
+  await seed(t.env);
+  await registry(t.env,'/v1/admin/products/eli-commerce','PUT',
+    {...PRODUCT,settings:{...PRODUCT.settings,summaries}},asAdmin);
+  await handleTenantSchedules(req('/v1/tenants/acct-1/schedules/shop-1','PUT',undefined,asEli),t.env as never,
+    '/v1/tenants/acct-1/schedules/shop-1',schedule(time).http,NOW);
+  const materialize=(at:string)=>materializeSummaries(t.env as never,t.env.NOTIFY_DB as never,Date.parse(at));
+  const jobs=(period:string)=>t.sqlite.prepare(`SELECT job_key,payload_json FROM notify_jobs WHERE job_key LIKE ?`)
+    .all(`%:${period}:%`) as {job_key:string;payload_json:string}[];
+  return {...t,materialize,jobs};
+}
+
+test('weekly summary (Monday slot) covers the closed week: date is the Sunday',async()=>{
+  const {env,close,materialize,jobs}=await periodicEnv({week:'08:00'});
+  try{
+    // Monday 2026-12-14 08:00 Douala = 07:00 UTC.
+    assert.equal(await materialize('2026-12-14T07:05:00Z'),1);
+    const [job]=jobs('week');
+    assert.equal(job.job_key,'summary:acct-1:shop-1:week:2026-12-13');
+    const run=fakeHttp(()=>Response.json({accepted:true},{status:202}));
+    assert.equal(await runDueJobs(env as never,env.NOTIFY_DB as never,run.http,Date.parse('2026-12-14T07:05:00Z')),1);
+    assert.deepEqual(JSON.parse(String(run.calls[0].init!.body)),{request_id:'summary:acct-1:shop-1:week:2026-12-13',
+      account_id:'acct-1',shop_id:'shop-1',period:'week',date:'2026-12-13'});
+  }finally{close();}
+});
+
+test('monthly summary (slot on the 1st) covers the closed month: date is its last day',async()=>{
+  const {close,materialize,jobs}=await periodicEnv({month:'08:00'});
+  try{
+    assert.equal(await materialize('2027-01-01T07:05:00Z'),1);
+    const [job]=jobs('month');
+    assert.equal(job.job_key,'summary:acct-1:shop-1:month:2026-12-31');
+    assert.equal(JSON.parse(job.payload_json).date,'2026-12-31');
+    assert.equal(await materialize('2027-03-01T07:05:00Z'),1);
+    assert.deepEqual(jobs('month').map(j=>JSON.parse(j.payload_json).date).sort(),['2026-12-31','2027-02-28']);
+  }finally{close();}
+});
+
+test('a caught-up periodic slot derives its date from the slot, not from the run time',async()=>{
+  // Monday 23:00 Douala = 22:00 UTC; run at Tuesday 01:30 Douala, inside the catch-up window.
+  const {close,materialize,jobs}=await periodicEnv({week:'23:00'},'08:00');
+  try{
+    assert.equal(await materialize('2026-12-15T00:30:00Z'),1);
+    assert.deepEqual(jobs('week').map(j=>j.job_key),['summary:acct-1:shop-1:week:2026-12-13']);
+  }finally{close();}
+});
+
+test('replaying the same periodic slot keeps the same key and creates nothing',async()=>{
+  const {close,materialize,jobs}=await periodicEnv({week:'08:00',month:'08:00'});
+  try{
+    // 2027-02-01 is a Monday: both slots fire.
+    assert.equal(await materialize('2027-02-01T07:05:00Z'),2);
+    const before=[...jobs('week'),...jobs('month')].map(j=>j.job_key).sort();
+    assert.deepEqual(before,['summary:acct-1:shop-1:month:2027-01-31','summary:acct-1:shop-1:week:2027-01-31']);
+    assert.equal(await materialize('2027-02-01T07:06:00Z'),0);
+    assert.equal(await materialize('2027-02-01T12:00:00Z'),0,'catch-up tick of the same slot');
+    assert.deepEqual([...jobs('week'),...jobs('month')].map(j=>j.job_key).sort(),before);
+  }finally{close();}
+});
+
 test('entitlement: one reminder per deadline, moved deadline cancels the old one',async()=>{
   const {env,sqlite,close}=tenantEnv();
   try{
