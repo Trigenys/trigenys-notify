@@ -79,3 +79,26 @@ test('a number belongs to one tenant: moving it requires an explicit detach',asy
     assert.equal((await registry(env,'/v1/tenants/acct-2/contacts','POST',{phone:OWNER,action:'attach'})).body.changed,true);
   }finally{close();}
 });
+
+test('a protected operator number is never detached, nor its tenant disabled, until explicitly unprotected',async()=>{
+  const {env,sqlite,close}=tenantEnv();
+  try{
+    await seed(env);
+    await registry(env,'/v1/tenants/acct-1/contacts','POST',{phone:OWNER,action:'attach',protected:true});
+    const row=()=>sqlite.prepare('SELECT tenant_id,protected FROM notify_tenant_contacts').all() as {protected:number}[];
+    assert.equal(row()[0].protected,1);
+    const again=await registry(env,'/v1/tenants/acct-1/contacts','POST',{phone:OWNER,action:'attach'});
+    assert.equal(again.body.changed,false);assert.equal(again.body.protected,true);
+    const detach=await registry(env,'/v1/tenants/acct-1/contacts','POST',{phone:OWNER,action:'detach'});
+    assert.equal(detach.status,409);assert.equal(detach.body.error.code,'contact_protected');
+    const disable=await registry(env,'/v1/tenants/acct-1','PUT',{product:'eli-commerce',enabled:false});
+    assert.equal(disable.status,409);assert.equal(disable.body.error.code,'tenant_has_protected_contact');
+    assert.equal(row().length,1);
+    assert.equal(sqlite.prepare('SELECT enabled FROM notify_tenants').get()?.enabled,1);
+    const bad=await registry(env,'/v1/tenants/acct-1/contacts','POST',{phone:OWNER,action:'detach',protected:false});
+    assert.equal(bad.status,422);
+    const unprotect=await registry(env,'/v1/tenants/acct-1/contacts','POST',{phone:OWNER,action:'attach',protected:false});
+    assert.equal(unprotect.body.changed,true);
+    assert.equal((await registry(env,'/v1/tenants/acct-1/contacts','POST',{phone:OWNER,action:'detach'})).body.changed,true);
+  }finally{close();}
+});

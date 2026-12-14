@@ -165,6 +165,9 @@ export async function putTenant(db:NotifyDatabase,caller:Caller,tenantId:string,
   if(typeof isEnabled!=='boolean')return bad('invalid_enabled','enabled must be a boolean');
   const notifyTo=b.notify_to===undefined?current?.notify_to??null:b.notify_to;
   if(notifyTo!==null&&(typeof notifyTo!=='string'||!E164.test(notifyTo)))return bad('invalid_notify_to','notify_to must be E.164 (+2376…) or null');
+  if(current?.enabled===1&&!isEnabled&&await db.prepare('SELECT 1 FROM notify_tenant_contacts WHERE tenant_id=?1 AND protected=1')
+    .bind(tenantId).first())
+    return bad('tenant_has_protected_contact','a protected number routes through this tenant: unprotect or move it first',409);
   const next={channel:channel as TenantChannel,locale,enabled:isEnabled?1:0,notify_to:notifyTo as string|null};
   const changed=!current||current.channel!==next.channel||current.locale!==next.locale||current.enabled!==next.enabled||current.notify_to!==next.notify_to;
   if(changed&&!dryRun)await db.prepare(`INSERT INTO notify_tenants(tenant_id,product,channel,enabled,locale,notify_to,updated_at_ms)
@@ -181,18 +184,32 @@ export async function setContact(db:NotifyDatabase,env:TenantPlatformEnv,caller:
   if(!tenant||!caller.products.has(tenant.product))return bad('unknown_tenant','declare the tenant first: PUT /v1/tenants/{tenant_id}',404);
   if(typeof b?.phone!=='string'||!E164.test(b.phone))return bad('invalid_phone','phone must be E.164, e.g. +2376XXXXXXXX');
   if(b.action!=='attach'&&b.action!=='detach')return bad('invalid_action','action must be attach or detach');
+  if(b.protected!==undefined&&(b.action!=='attach'||typeof b.protected!=='boolean'))
+    return bad('invalid_protected','protected is a boolean, only with action attach');
   const hash=await contactHash(env,b.phone);
-  const current=await db.prepare('SELECT tenant_id FROM notify_tenant_contacts WHERE contact_hash=?1').bind(hash).first<{tenant_id:string}>();
+  const current=await db.prepare('SELECT tenant_id,protected FROM notify_tenant_contacts WHERE contact_hash=?1').bind(hash)
+    .first<{tenant_id:string;protected:number}>();
   if(b.action==='detach'){
     if(current?.tenant_id!==tenantId)return {ok:true,changed:false,body:{tenant_id:tenantId,attached:false}};
+    // Operator numbers keep their route through any reset: unprotecting is a separate, explicit call.
+    if(current.protected===1)return bad('contact_protected','this number is protected: attach it with "protected":false first',409);
     await db.prepare('DELETE FROM notify_tenant_contacts WHERE contact_hash=?1 AND tenant_id=?2').bind(hash,tenantId).run();
     return {ok:true,changed:true,body:{tenant_id:tenantId,attached:false}};
   }
-  if(current?.tenant_id===tenantId)return {ok:true,changed:false,body:{tenant_id:tenantId,attached:true}};
+  if(current?.tenant_id===tenantId){
+    const isProtected=b.protected===undefined?current.protected===1:b.protected;
+    if(isProtected===(current.protected===1))return {ok:true,changed:false,body:{tenant_id:tenantId,attached:true,protected:isProtected}};
+    await db.prepare('UPDATE notify_tenant_contacts SET protected=?1,updated_at_ms=?2 WHERE contact_hash=?3')
+      .bind(isProtected?1:0,now,hash).run();
+    return {ok:true,changed:true,body:{tenant_id:tenantId,attached:true,protected:isProtected}};
+  }
   // MVP: one number belongs to one tenant. Moving it requires an explicit detach first.
   if(current)return bad('contact_attached_elsewhere','detach the number from its current tenant first',409);
-  await db.prepare('INSERT INTO notify_tenant_contacts(contact_hash,tenant_id,updated_at_ms) VALUES(?1,?2,?3)').bind(hash,tenantId,now).run();
-  return {ok:true,changed:true,...(tenant.enabled===1?{catchUp:{tenantId,phone:b.phone}}:{}),body:{tenant_id:tenantId,attached:true}};
+  const isProtected=b.protected===true;
+  await db.prepare('INSERT INTO notify_tenant_contacts(contact_hash,tenant_id,updated_at_ms,protected) VALUES(?1,?2,?3,?4)')
+    .bind(hash,tenantId,now,isProtected?1:0).run();
+  return {ok:true,changed:true,...(tenant.enabled===1?{catchUp:{tenantId,phone:b.phone}}:{}),
+    body:{tenant_id:tenantId,attached:true,protected:isProtected}};
 }
 
 const respond=(r:Result)=>r.ok?json(200,{...r.body,changed:r.changed}):fail(r.status,r.code,r.message);
