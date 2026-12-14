@@ -147,3 +147,18 @@ Before risky work that resembles a known incident, search this file first.
 - Resolution: `POST /api/sendList` was added to the tunnel ingress after explicit approval (config version 2 → 3, backup kept). The catch-up paths are documented but wait for their own approval.
 - Prevention: `test/waha-ingress-allowlist.test.mjs` fails when `src/core` calls an `/api/…` path that is missing from the allowlist in `docs/tenant-routing.md`. Changing that list means changing the ingress in the same rollout.
 - Lesson: when a network filter sits in front of a provider, a contract test must tie the code's outbound paths to the filter's allowlist; mocked HTTP tests never cover it.
+
+## 2026-12-14 — A recette reset cut the operator's own number
+
+- Context: after the Eli/Commerce recette on 2026-12-13, the qa tenant was restored to its initial state at 19:09Z: it was disabled and the operator's number was detached. From then on, the operator's private messages to Eli ("Aide", "Yo", "Salut" on 12-14) got no reply. WAHA got `200` and Notify kept no trace: an unattached sender on a `drop` product is dropped before it is claimed.
+- Cause: the operator had said several times that their number is superadmin and must never be detached. That rule lived only in the Eli session. It was not in Notify's reset plan or in the registry. The reset followed its own checklist ("restore the tenant to its initial state") and nothing in the API could tell an operator number from a test number. Classification: process gap (the rule was not where the action happens), made worse by a silent drop.
+- Resolution: diagnosis from D1 and code (no regression in #179–#181). Re-attaching the number needs the operator's explicit OK.
+- Prevention: `notify_tenant_contacts.protected` (migration 0020). An operator number is attached with `"protected":true`. Detaching it then returns `409 contact_protected`, and disabling its tenant returns `409 tenant_has_protected_contact`, until a separate call sets `"protected":false`. Covered by `test/core/tenant-registry.test.ts`. A reset plan must list protected numbers and leave them untouched.
+- Lesson: a standing rule from the owner ("never do X to Y") must be enforced where X is executed (API guard or reset script), not only remembered by the session that heard it. A drop that leaves no trace turns a configuration change into a silent outage.
+
+## 2026-12-14 — Near miss: a temporary file written into a VPS container
+
+- Context: to read one WAHA message, a script was copied to `/tmp` inside the WAHA bot container, run, then deleted. The VPS rule is read-only without explicit approval.
+- Cause: "read-only" was understood as "no lasting change", but a temporary file is still a write on the host.
+- Resolution: no lasting effect (file removed, container not restarted). Flagged by the coordinating session.
+- Prevention: read-only VPS work passes scripts on stdin (`docker exec -i … node -`) or uses GET requests. It writes no file, even a temporary one.

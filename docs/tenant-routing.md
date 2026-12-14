@@ -41,6 +41,7 @@ Errors: `{"error":{"code","message"}}`.
 - `PUT /v1/tenants/{tenant_id}` `{"product","channel":"waha|meta_cloud","enabled","locale","notify_to"}` — **channel switch is reversible at runtime, no redeploy**.
 - `GET /v1/tenants/{tenant_id}` → `{tenant_id, product, channel, enabled, locale, notify_to_set}`
 - `POST /v1/tenants/{tenant_id}/contacts` `{"phone":"+237…","action":"attach|detach"}` — 409 `contact_attached_elsewhere`.
+  Optional `"protected":true|false` (with `attach` only) marks an operator number: detaching it returns 409 `contact_protected`, and disabling its tenant returns 409 `tenant_has_protected_contact`, until it is re-attached with `"protected":false`. Recette resets must never unprotect an operator number.
 - `PUT|DELETE /v1/tenants/{tenant_id}/schedules/{shop_id}` — PUT pulls `GET {jobs_base_url}/v1/shops/{shop_id}/schedule` (`{"summary_time":"20:00","recipients":[…]}`); only a 404 `{"error":{"code":"shop_not_found"}}` removes the schedule; any other 404 (platform error page, wrong route) answers `502 upstream_unreadable` and writes nothing.
 - `POST /v1/messages`
   ```json
@@ -165,6 +166,7 @@ Rollback: remove the entry from `WAHA_INSTANCES_JSON` (or the endpoint attachmen
 1. `npx wrangler d1 migrations apply <db> --remote` (0017 is additive: new tables only).
    0018 rebuilds `notify_jobs` to widen its `kind` check, copying every row; apply it **before** the code that emits `payment_confirmation` is deployed, otherwise events with `payment_ref` get a 500 (Entitlement retries them, no message is lost).
    0019 adds `notify_ops_alerts` (new table only); apply it before the code serving `/v1/alerts`.
+   0020 adds `notify_tenant_contacts.protected` (column with default 0); apply it before the code that reads it, otherwise contact writes and tenant disables return 500.
 2. `wrangler secret put` each secret above; set vars in `wrangler.production.jsonc`; keep `NOTIFY_TENANTS_ENABLED=false`.
 3. Deploy; verify existing smoke tests.
 4. `PUT` product + endpoints with `?dry_run=1`, then without; `PUT` tenants; attach contacts.
