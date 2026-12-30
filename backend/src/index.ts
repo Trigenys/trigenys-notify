@@ -22,7 +22,7 @@ import {handleTenantRegistry} from '../../src/core/tenant-registry.js';
 import {catchUpInbound} from '../../src/core/tenant-catchup.js';
 import {handleWahaInbound,handleMetaWebhook,handleMedia,cleanupInbound,type TenantInboundEnv} from '../../src/core/tenant-inbound.js';
 import {handleTenantMessages,cleanupOutbound} from '../../src/core/tenant-messages.js';
-import {handleOpsAlert,cleanupOpsAlerts} from '../../src/core/ops-alerts.js';
+import {handleOpsAlert,cleanupOpsAlerts,reportUnresolvedAlerts} from '../../src/core/ops-alerts.js';
 import {handleTenantSchedules,handleEntitlementEvent,runTenantJobs,type TenantJobsEnv} from '../../src/core/tenant-jobs.js';
 
 type AssetFetcher = { fetch(request: Request): Promise<Response> };
@@ -341,6 +341,9 @@ export default {
         .catch(()=>{console.warn('notify.tenant_jobs_unavailable');}));
       context.waitUntil(Promise.all([cleanupInbound(db),cleanupOutbound(db),cleanupOpsAlerts(db)]).catch(()=>{
         console.warn('notify.tenant_cleanup_unavailable');
+      }));
+      context.waitUntil(reportUnresolvedAlerts(env,fetch).catch(()=>{
+        console.warn('notify.ops_alert_unresolved_unavailable');
       }));
     }
     // Group sync plus outage alerting on Telegram (see src/core/waha-watchdog.ts).

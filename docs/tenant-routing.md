@@ -69,9 +69,15 @@ Errors: `{"error":{"code","message"}}`.
     suppression mode. Only a successful Telegram JSON acknowledgement containing
     a valid message ID followed by a durable receipt returns 202 with response
     header `X-Notify-Receipt-Mode: confirmed-v1`. Concurrent/pending/uncertain
-    requests return 503 rather than claiming delivery. Confirmed Telegram 429
-    can retry after its backoff, at most 3 attempts; other ambiguous results or
-    an interrupted claim need operator reconciliation and must not auto-resend.
+    requests return 503 rather than claiming delivery. A Telegram 429 or an
+    explicit Telegram refusal (4xx with `ok:false`) is a certain non-delivery:
+    the same request can retry after its backoff (60 s, 300 s for a refusal, or
+    Telegram's `retry_after`), without an attempt cap. The caller bounds its own
+    retries. Ambiguous results or an interrupted claim never auto-resend: after
+    10 minutes the cron sends one summary (caller, code, count) to the ops chat,
+    once per event, so the operator checks the source directly.
+    Give each producer its own caller name: a shared caller lets one producer
+    pre-claim another's event identity and silence it.
     Identity conflicts on request ID, code or severity are refused; the caller
     remains responsible for keeping summary unchanged. No summary or Telegram ID
     stored. Receipts retained 30 days, not an exactly-once or inbox-read guarantee.

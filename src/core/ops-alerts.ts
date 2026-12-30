@@ -123,18 +123,48 @@ async function confirmedAlert(db:NonNullable<OpsAlertsEnv['NOTIFY_DB']>,caller:s
       ON CONFLICT(caller,dedup_key) DO UPDATE SET state='pending',attempts=notify_confirmed_ops_alerts.attempts+1,updated_ms=excluded.updated_ms
       WHERE notify_confirmed_ops_alerts.request_id=excluded.request_id AND notify_confirmed_ops_alerts.code=excluded.code
         AND notify_confirmed_ops_alerts.severity=excluded.severity AND notify_confirmed_ops_alerts.state='retryable'
-        AND notify_confirmed_ops_alerts.attempts<3 AND notify_confirmed_ops_alerts.next_attempt_ms<=excluded.updated_ms
+        AND notify_confirmed_ops_alerts.next_attempt_ms<=excluded.updated_ms
       RETURNING attempts`).bind(caller,a.dedup_key,requestId,a.code,a.severity,now).first<{attempts:number}>();
     if(!claim)return unavailable();
     const text=renderStaffMessage({project:caller,eventId:'ops-alert-'+a.dedup_key,priority:a.severity==='critical'?'critical':'high',
       title:(a.severity==='critical'?'🔴 ':'🟠 ')+caller+' · '+a.code,body:redact(a.summary)});
     const result=await telegram.sendInteractive(text);
-    const state=result.accepted?'sent':result.safeToRetry&&claim.attempts<3?'retryable':'uncertain';
-    const delay=result.accepted?0:Math.max(60,result.retryAfterSeconds??60)*1000;
+    // A 429 or an explicit refusal is a certain non-delivery: the same event stays deliverable, without attempt cap.
+    const undelivered=!result.accepted&&(result.safeToRetry||result.rejected===true);
+    const state=result.accepted?'sent':undelivered?'retryable':'uncertain';
+    const delay=result.accepted?0:Math.max(result.safeToRetry?60:300,result.retryAfterSeconds??0)*1000;
     const saved=await db.prepare(`UPDATE notify_confirmed_ops_alerts SET state=?1,updated_ms=?2,next_attempt_ms=?3
       WHERE caller=?4 AND dedup_key=?5 AND request_id=?6 AND state='pending' AND attempts=?7 RETURNING state`)
       .bind(state,now,now+delay,caller,a.dedup_key,requestId,claim.attempts).first<{state:string}>();
     if(saved?.state==='sent')return sent();
     return unavailable();
   }catch{return unavailable();}
+}
+
+/** Pending longer than this means the sender was interrupted between claim and result. */
+const STUCK_MS=10*60000;
+
+/**
+ * Tells the operator, once per event, which confirmed alerts have no known outcome.
+ * They are never resent automatically: the original message may have arrived.
+ */
+export async function reportUnresolvedAlerts(env:OpsAlertsEnv,http:typeof fetch,now=Date.now()):Promise<number> {
+  const db=env.NOTIFY_DB;
+  if(!db||!env.TELEGRAM_BOT_TOKEN||!env.OPS_TELEGRAM_CHAT_ID)return 0;
+  const telegram=new TelegramAdapter({token:env.TELEGRAM_BOT_TOKEN,chatId:env.OPS_TELEGRAM_CHAT_ID},http);
+  // Atomic claim: overlapping cron runs cannot report the same rows.
+  const rows=(await db.prepare(`UPDATE notify_confirmed_ops_alerts SET reported_ms=?1
+    WHERE reported_ms IS NULL AND state IN ('pending','uncertain') AND updated_ms<=?2 RETURNING caller,code`)
+    .bind(now,now-STUCK_MS).all<{caller:string;code:string}>()).results??[];
+  if(!rows.length)return 0;
+  const counts=new Map<string,number>();
+  for(const r of rows){const k=r.caller+' · '+r.code;counts.set(k,(counts.get(k)??0)+1);}
+  const lines=[...counts].slice(0,20).map(([k,n])=>k+' : '+n);
+  if(counts.size>20)lines.push('… et '+(counts.size-20)+' autres types');
+  const result=await telegram.send({project:'notify',eventId:'ops-alert-unresolved-'+now,priority:'critical',
+    title:'🔴 '+rows.length+' alerte(s) sans confirmation de réception',body:lines.join('\n')});
+  // A repeated summary is harmless, a lost one is not: reopen on any doubt.
+  if(!result.accepted)await db.prepare('UPDATE notify_confirmed_ops_alerts SET reported_ms=NULL WHERE reported_ms=?1').bind(now).run();
+  console.warn('notify.ops_alert_unresolved',{count:rows.length,state:result.accepted?'reported':'failed'});
+  return rows.length;
 }

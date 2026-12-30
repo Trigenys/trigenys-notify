@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {handleOpsAlert,cleanupOpsAlerts,redact} from '../../src/core/ops-alerts.js';
+import {handleOpsAlert,cleanupOpsAlerts,redact,reportUnresolvedAlerts} from '../../src/core/ops-alerts.js';
 import {NOW,asEli,fakeHttp,req,tenantEnv} from '../support/tenant-fixture.js';
 
 const OPS={TELEGRAM_BOT_TOKEN:'123456:abcdefghijklmnopqrstu',OPS_TELEGRAM_CHAT_ID:'123456789'};
@@ -114,5 +114,42 @@ test('confirmed mode retries only explicit Telegram 429; ambiguous outcomes neve
   assert.equal((await strictPost(env,other,uncertain.http,'confirmed-2')).status,503);
   assert.equal((await strictPost(env,other,uncertain.http,'confirmed-2',NOW+600_000)).status,503);
   assert.equal(uncertain.calls.length,1);
+ }finally{close();}
+});
+test('confirmed mode: repeated 429 and explicit refusals stay deliverable',async()=>{
+ const {env,close}=tenantEnv({...OPS,NOTIFY_CONFIRMED_ALERT_CALLERS_JSON:'["eli"]'});
+ try{
+  let answer=()=>Response.json({ok:false,error_code:429,parameters:{retry_after:60}},{status:429});
+  const {http,calls}=fakeHttp(()=>answer());
+  let now=NOW;
+  for(let i=0;i<8;i++,now+=60_000)assert.equal((await strictPost(env,alert,http,'confirmed-1',now)).status,503);
+  assert.equal(calls.length,8);
+  answer=()=>Response.json({ok:false,error_code:403,description:'bot was blocked'},{status:403});
+  assert.equal((await strictPost(env,alert,http,'confirmed-1',now)).status,503);
+  assert.equal((await strictPost(env,alert,http,'confirmed-1',now+299_000)).status,503);
+  assert.equal(calls.length,9);
+  answer=ok;
+  assert.equal((await strictPost(env,alert,http,'confirmed-1',now+300_000)).status,202);
+  // Certain outcomes are never reported as unresolved.
+  assert.equal(await reportUnresolvedAlerts(env as never,http,now+86_400_000),0);
+ }finally{close();}
+});
+test('unresolved confirmed alerts are reported once, and again only if the report failed',async()=>{
+ const {env,close}=tenantEnv({...OPS,NOTIFY_CONFIRMED_ALERT_CALLERS_JSON:'["eli"]'});
+ try{
+  const lost=fakeHttp(()=>new Response('{}',{status:200}));
+  await strictPost(env,alert,lost.http);
+  await strictPost(env,{...alert,dedup_key:'second'},lost.http,'confirmed-2');
+  let up=false;
+  const ops=fakeHttp(()=>up?ok():new Response('',{status:500}));
+  assert.equal(await reportUnresolvedAlerts(env as never,ops.http,NOW+599_000),0);
+  assert.equal(await reportUnresolvedAlerts(env as never,ops.http,NOW+600_000),2);
+  up=true;
+  assert.equal(await reportUnresolvedAlerts(env as never,ops.http,NOW+900_000),2);
+  assert.equal(await reportUnresolvedAlerts(env as never,ops.http,NOW+1_200_000),0);
+  assert.equal(ops.calls.length,2);
+  // The original events are not resent by the report.
+  assert.equal((await strictPost(env,alert,ops.http,'confirmed-1',NOW+1_500_000)).status,503);
+  assert.equal(ops.calls.length,2);
  }finally{close();}
 });

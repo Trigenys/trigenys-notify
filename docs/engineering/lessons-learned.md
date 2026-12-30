@@ -162,3 +162,11 @@ Before risky work that resembles a known incident, search this file first.
 - Cause: "read-only" was understood as "no lasting change", but a temporary file is still a write on the host.
 - Resolution: no lasting effect (file removed, container not restarted). Flagged by the coordinating session.
 - Prevention: read-only VPS work passes scripts on stdin (`docker exec -i … node -`) or uses GET requests. It writes no file, even a temporary one.
+
+## 2026-12-30 — Near miss: confirmed alerts dropped by a certain refusal
+
+- Context: qualification of confirmed ops alerts before activation. In a burst of 100 alerts against a simulated Telegram limit of 20 per minute, 40 ended `uncertain` and were never delivered. An alert left `pending` by a crash was never reported.
+- Cause: three explicit 429 answers were treated like an ambiguous result, although a 429 proves that nothing was sent. No job looked at unresolved rows.
+- Resolution: an explicit refusal stays `retryable` without an attempt limit; only an ambiguous result becomes `uncertain`. The cron reports alerts unresolved for 10 minutes, once, without resending them.
+- Prevention: covered by `test/core/ops-alerts.test.ts`.
+- Lesson: separate "certainly not delivered" (retry) from "maybe delivered" (never resend, tell a human). Every state that waits for a human needs something that tells the human.

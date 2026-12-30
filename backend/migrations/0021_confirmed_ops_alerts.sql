@@ -6,9 +6,10 @@ CREATE TABLE IF NOT EXISTS notify_confirmed_ops_alerts (
   code TEXT NOT NULL,
   severity TEXT NOT NULL,
   state TEXT NOT NULL CHECK(state IN ('pending','retryable','uncertain','sent')),
-  attempts INTEGER NOT NULL CHECK(attempts BETWEEN 1 AND 3),
+  attempts INTEGER NOT NULL CHECK(attempts>=1),
   updated_ms INTEGER NOT NULL,
   next_attempt_ms INTEGER NOT NULL,
+  reported_ms INTEGER,
   PRIMARY KEY(caller,dedup_key),
   UNIQUE(caller,request_id)
 );
