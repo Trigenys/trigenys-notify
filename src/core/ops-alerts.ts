@@ -6,7 +6,7 @@
  * (caller, dedup_key) within a window; a retry with the same X-Request-Id replays the first answer.
  * Logs carry caller, code and state only; the summary is never logged and phone-like digit runs are masked.
  */
-import {TelegramAdapter} from './channels.js';
+import {TelegramAdapter,renderStaffMessage} from './channels.js';
 import {authenticateCaller,enabled,fail,json,readBody,record,type TenantPlatformEnv} from './tenant-common.js';
 
 export interface OpsAlertsEnv extends TenantPlatformEnv {
@@ -14,6 +14,8 @@ export interface OpsAlertsEnv extends TenantPlatformEnv {
   OPS_TELEGRAM_CHAT_ID?:string;
   /** Optional dedup window in seconds (60..86400). Default 3600. */
   NOTIFY_ALERT_WINDOW_S?:string;
+  /** Explicit opt-in caller names for confirmed receipts. */
+  NOTIFY_CONFIRMED_ALERT_CALLERS_JSON?:string;
 }
 export interface AlertRequest {severity:'warning'|'critical';code:string;summary:string;dedup_key:string;}
 
@@ -46,6 +48,7 @@ function windowMs(env:OpsAlertsEnv):number {
 
 export async function cleanupOpsAlerts(db:NonNullable<OpsAlertsEnv['NOTIFY_DB']>,now=Date.now(),retentionMs=7*86400000) {
   await db.prepare('DELETE FROM notify_ops_alerts WHERE last_sent_ms<?1').bind(now-retentionMs).run();
+  await db.prepare('DELETE FROM notify_confirmed_ops_alerts WHERE updated_ms<?1').bind(now-30*86400000).run();
 }
 
 export async function handleOpsAlert(request:Request,env:OpsAlertsEnv,http:typeof fetch,now=Date.now()):Promise<Response> {
@@ -69,6 +72,14 @@ export async function handleOpsAlert(request:Request,env:OpsAlertsEnv,http:typeo
   catch{
     console.warn('notify.ops_alert_unconfigured',caller.name,a.code);
     return fail(503,'alert_channel_unavailable','the ops alert channel is not configured',{'retry-after':'300'});
+  }
+  const mode=request.headers.get('x-notify-receipt-mode');
+  if(mode!==null){
+    if(mode!=='confirmed-v1')return fail(400,'invalid_request','unsupported receipt mode');
+    let callers:unknown;
+    try{callers=JSON.parse(env.NOTIFY_CONFIRMED_ALERT_CALLERS_JSON??'[]');}catch{return fail(503,'alert_channel_unavailable','confirmed alerts not configured');}
+    if(!Array.isArray(callers)||!callers.includes(caller.name))return fail(403,'forbidden','confirmed receipt mode not enabled');
+    return confirmedAlert(db,caller.name,requestId,a,telegram,now);
   }
   const prior=await db.prepare('SELECT request_id,last_sent_ms FROM notify_ops_alerts WHERE caller=?1 AND dedup_key=?2')
     .bind(caller.name,a.dedup_key).first<{request_id:string;last_sent_ms:number}>();
@@ -95,4 +106,35 @@ export async function handleOpsAlert(request:Request,env:OpsAlertsEnv,http:typeo
   }
   console.info('notify.ops_alert',{caller:caller.name,code:a.code,state:'sent'});
   return json(202,{state:'sent'});
+}
+
+/** Per-event receipt, separate from legacy time-window dedup. Pending/uncertain never imply sent. */
+async function confirmedAlert(db:NonNullable<OpsAlertsEnv['NOTIFY_DB']>,caller:string,requestId:string,a:AlertRequest,telegram:TelegramAdapter,now:number):Promise<Response>{
+  const sent=()=>json(202,{state:'sent'},{'x-notify-receipt-mode':'confirmed-v1'});
+  const unavailable=()=>fail(503,'alert_receipt_unresolved','confirmed delivery not available',{'retry-after':'60'});
+  try{
+    const prior=await db.prepare('SELECT request_id,code,severity,state FROM notify_confirmed_ops_alerts WHERE caller=?1 AND dedup_key=?2')
+      .bind(caller,a.dedup_key).first<{request_id:string;code:string;severity:string;state:string}>();
+    if(prior&&(prior.request_id!==requestId||prior.code!==a.code||prior.severity!==a.severity))
+      return fail(409,'idempotency_conflict','confirmed event identity reused');
+    if(prior?.state==='sent')return sent();
+    const claim=await db.prepare(`INSERT INTO notify_confirmed_ops_alerts(caller,dedup_key,request_id,code,severity,state,attempts,updated_ms,next_attempt_ms)
+      VALUES(?1,?2,?3,?4,?5,'pending',1,?6,0)
+      ON CONFLICT(caller,dedup_key) DO UPDATE SET state='pending',attempts=notify_confirmed_ops_alerts.attempts+1,updated_ms=excluded.updated_ms
+      WHERE notify_confirmed_ops_alerts.request_id=excluded.request_id AND notify_confirmed_ops_alerts.code=excluded.code
+        AND notify_confirmed_ops_alerts.severity=excluded.severity AND notify_confirmed_ops_alerts.state='retryable'
+        AND notify_confirmed_ops_alerts.attempts<3 AND notify_confirmed_ops_alerts.next_attempt_ms<=excluded.updated_ms
+      RETURNING attempts`).bind(caller,a.dedup_key,requestId,a.code,a.severity,now).first<{attempts:number}>();
+    if(!claim)return unavailable();
+    const text=renderStaffMessage({project:caller,eventId:'ops-alert-'+a.dedup_key,priority:a.severity==='critical'?'critical':'high',
+      title:(a.severity==='critical'?'🔴 ':'🟠 ')+caller+' · '+a.code,body:redact(a.summary)});
+    const result=await telegram.sendInteractive(text);
+    const state=result.accepted?'sent':result.safeToRetry&&claim.attempts<3?'retryable':'uncertain';
+    const delay=result.accepted?0:Math.max(60,result.retryAfterSeconds??60)*1000;
+    const saved=await db.prepare(`UPDATE notify_confirmed_ops_alerts SET state=?1,updated_ms=?2,next_attempt_ms=?3
+      WHERE caller=?4 AND dedup_key=?5 AND request_id=?6 AND state='pending' AND attempts=?7 RETURNING state`)
+      .bind(state,now,now+delay,caller,a.dedup_key,requestId,claim.attempts).first<{state:string}>();
+    if(saved?.state==='sent')return sent();
+    return unavailable();
+  }catch{return unavailable();}
 }

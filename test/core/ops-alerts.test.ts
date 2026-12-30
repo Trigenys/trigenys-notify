@@ -71,3 +71,48 @@ test('auth, X-Request-Id, body contract and missing channel are refused',async()
 test('redact masks phone-like runs only',()=>{
   assert.equal(redact('tel +237600000012 code 409 le 2026-12-13'),'tel ••12 code 409 le 2026-12-13');
 });
+
+const strictPost=async(env:Record<string,unknown>,body:unknown,http:typeof fetch,id='confirmed-1',now=NOW)=>{
+ const res=await handleOpsAlert(req('/v1/alerts','POST',body,{...asEli,'x-request-id':id,'x-notify-receipt-mode':'confirmed-v1'}),env as never,http,now);
+ return {status:res.status,body:await res.json() as Record<string,any>,mode:res.headers.get('x-notify-receipt-mode')};
+};
+test('confirmed mode is opt-in and only a provider-confirmed durable receipt returns 202',async()=>{
+ const {env,close}=tenantEnv(OPS);
+ try{
+  const {http,calls}=fakeHttp(ok);
+  assert.equal((await strictPost(env,alert,http)).status,403);
+  assert.equal(calls.length,0);
+  env.NOTIFY_CONFIRMED_ALERT_CALLERS_JSON='["eli"]';
+  let unblock!:()=>void,started!:()=>void;
+  const gate=new Promise<void>(resolve=>unblock=resolve),entered=new Promise<void>(resolve=>started=resolve);
+  const slow=fakeHttp(async()=>{started();await gate;return ok()});
+  const first=strictPost(env,alert,slow.http);
+  await entered;
+  const pending=await strictPost(env,alert,slow.http);
+  assert.equal(pending.status,503);assert.equal(pending.mode,null);assert.equal(slow.calls.length,1);
+  unblock();
+  assert.deepEqual(await first,{status:202,body:{state:'sent'},mode:'confirmed-v1'});
+  assert.deepEqual(await strictPost(env,alert,slow.http),{status:202,body:{state:'sent'},mode:'confirmed-v1'});
+  assert.equal(slow.calls.length,1);
+  assert.equal((await strictPost(env,{...alert,code:'changed'},http)).status,409);
+  assert.equal((await strictPost(env,{...alert,dedup_key:'other'},http,'confirmed-2')).status,202);
+ }finally{close();}
+});
+test('confirmed mode retries only explicit Telegram 429; ambiguous outcomes never acknowledge or resend',async()=>{
+ const {env,close}=tenantEnv({...OPS,NOTIFY_CONFIRMED_ALERT_CALLERS_JSON:'["eli"]'});
+ try{
+  let down=true;
+  const {http,calls}=fakeHttp(()=>down?Response.json({ok:false,error_code:429,parameters:{retry_after:60}},{status:429}):ok());
+  assert.equal((await strictPost(env,alert,http)).status,503);
+  down=false;
+  assert.equal((await strictPost(env,alert,http,'confirmed-1',NOW+30_000)).status,503);
+  assert.equal(calls.length,1);
+  assert.equal((await strictPost(env,alert,http,'confirmed-1',NOW+60_000)).status,202);
+  assert.equal(calls.length,2);
+  const uncertain=fakeHttp(()=>new Response('{}',{status:200}));
+  const other={...alert,dedup_key:'ambiguous'};
+  assert.equal((await strictPost(env,other,uncertain.http,'confirmed-2')).status,503);
+  assert.equal((await strictPost(env,other,uncertain.http,'confirmed-2',NOW+600_000)).status,503);
+  assert.equal(uncertain.calls.length,1);
+ }finally{close();}
+});

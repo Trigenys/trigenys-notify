@@ -62,6 +62,22 @@ Errors: `{"error":{"code","message"}}`.
   - Dedup per `(caller, dedup_key)` for `NOTIFY_ALERT_WINDOW_S` seconds (optional, 60–86400, default 3600); state in `notify_ops_alerts` (migration 0019), rows older than 7 days purged by the cron.
   - 202 `{state:"sent"}` (also for a retry with the same `X-Request-Id`); 200 `{state:"suppressed",window_s}` inside the window; 400 `invalid_request`/`invalid_json`; 401 `unauthorized`; 413 `body_too_large`; 503 `alert_channel_unavailable` (channel unset or Telegram refused; the window is reopened so a retry can deliver) or `storage_unavailable`; 404 when `NOTIFY_TENANTS_ENABLED` is off.
   - WAHA outages are already alerted by the watchdog (same Telegram chat); callers should not report them again.
+  - Optional **confirmed-v1** receipt mode: add `X-Notify-Receipt-Mode: confirmed-v1`.
+    Only separately authorized caller names in `NOTIFY_CONFIRMED_ALERT_CALLERS_JSON`
+    are allowed. Apply migration 0021 before deploying. Use one stable request ID
+    and dedup key per event, with unchanged payload on retry; not a time-window
+    suppression mode. Only a successful Telegram JSON acknowledgement containing
+    a valid message ID followed by a durable receipt returns 202 with response
+    header `X-Notify-Receipt-Mode: confirmed-v1`. Concurrent/pending/uncertain
+    requests return 503 rather than claiming delivery. Confirmed Telegram 429
+    can retry after its backoff, at most 3 attempts; other ambiguous results or
+    an interrupted claim need operator reconciliation and must not auto-resend.
+    Identity conflicts on request ID, code or severity are refused; the caller
+    remains responsible for keeping summary unchanged. No summary or Telegram ID
+    stored. Receipts retained 30 days, not an exactly-once or inbox-read guarantee.
+    Existing callers without the header retain their legacy behavior. Rollback:
+    disable confirmed callers/consumers first and preserve the separate ledger.
+
 
 ### Provider webhooks
 

@@ -126,7 +126,7 @@ export class TelegramAdapter implements ChannelAdapter {
     catch {return networkError();}
   }
   /** Strict acknowledgement for durable interactive dispatch. No automatic network retries. */
-  async sendInteractive(text:string,buttons:TelegramCallbackButton[][]):Promise<TelegramInteractiveResult> {
+  async sendInteractive(text:string,buttons?:TelegramCallbackButton[][]):Promise<TelegramInteractiveResult> {
     try {
       const response=await this.requestMessage(text,buttons);
       if(response.status>=300&&response.status<400)return {accepted:false,safeToRetry:false};
