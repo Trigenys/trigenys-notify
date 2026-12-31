@@ -62,6 +62,38 @@ Errors: `{"error":{"code","message"}}`.
   - Dedup per `(caller, dedup_key)` for `NOTIFY_ALERT_WINDOW_S` seconds (optional, 60–86400, default 3600); state in `notify_ops_alerts` (migration 0019), rows older than 7 days purged by the cron.
   - 202 `{state:"sent"}` (also for a retry with the same `X-Request-Id`); 200 `{state:"suppressed",window_s}` inside the window; 400 `invalid_request`/`invalid_json`; 401 `unauthorized`; 413 `body_too_large`; 503 `alert_channel_unavailable` (channel unset or Telegram refused; the window is reopened so a retry can deliver) or `storage_unavailable`; 404 when `NOTIFY_TENANTS_ENABLED` is off.
   - WAHA outages are already alerted by the watchdog (same Telegram chat); callers should not report them again.
+  - Optional **confirmed-v1** receipt mode: add `X-Notify-Receipt-Mode: confirmed-v1`.
+    Only separately authorized caller names in `NOTIFY_CONFIRMED_ALERT_CALLERS_JSON`
+    are allowed. Apply migration 0021 before deploying. Use one stable request ID
+    and dedup key per event, with unchanged payload on retry; not a time-window
+    suppression mode. Only a successful Telegram JSON acknowledgement containing
+    a valid message ID followed by a durable receipt returns 202 with response
+    header `X-Notify-Receipt-Mode: confirmed-v1`. Concurrent/pending/uncertain
+    requests return 503 rather than claiming delivery. A Telegram 429 or an
+    explicit Telegram refusal (4xx with `ok:false`) is a certain non-delivery:
+    the same request can retry after its backoff (60 s, 300 s for a refusal, or
+    Telegram's `retry_after`), without an attempt cap. The caller bounds its own
+    retries. Ambiguous results or an interrupted claim never auto-resend: after
+    10 minutes the cron sends one summary (caller, code, count) to the ops chat,
+    once per event, so the operator checks the source directly.
+    Give each producer its own caller name: a shared caller lets one producer
+    pre-claim another's event identity and silence it.
+    Identity conflicts on request ID, code or severity are refused; the caller
+    remains responsible for keeping summary unchanged. No summary or Telegram ID
+    stored. Receipts retained 30 days, not an exactly-once or inbox-read guarantee.
+    Existing callers without the header retain their legacy behavior. Rollback:
+    disable confirmed callers/consumers first and preserve the separate ledger.
+  - Grouped receipts: header `X-Notify-Receipt-Mode: confirmed-group-v1`, same caller
+    opt-in and ledger. The body replaces `dedup_key` with `events`, 1 to 100
+    distinct `{dedup_key, ref}` (32 KiB at most); all share severity, code and summary.
+    One Telegram message gives the count and the first 20 references. The answer is
+    200 with the state of **each event**: `sent` (durable receipt), `waiting` (certainly
+    not delivered, retry after `retry_after_s`), `unresolved` (outcome unknown, never
+    resent, reported to the operator) or `conflict`. Acknowledge only `sent` events.
+    Events already sent are left out of the message, so a retry may regroup them freely.
+    Two messages of the same caller and code are at least 5 minutes apart. Two concurrent
+    calls with different events may both pass that check: keep one consumer per caller.
+
 
 ### Provider webhooks
 

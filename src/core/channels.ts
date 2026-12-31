@@ -102,7 +102,7 @@ export class WahaAdapter implements ChannelAdapter {
 }
 export interface TelegramConfig {token:string;chatId:string;}
 export interface TelegramCallbackButton {text:string;callback_data:string;}
-export type TelegramInteractiveResult = {accepted:true;messageId:string}|{accepted:false;safeToRetry:boolean;retryAfterSeconds?:number};
+export type TelegramInteractiveResult = {accepted:true;messageId:string}|{accepted:false;safeToRetry:boolean;retryAfterSeconds?:number;rejected?:boolean};
 export class TelegramAdapter implements ChannelAdapter {
   readonly id="telegram" as const;
   constructor(private readonly config:TelegramConfig,private readonly http:typeof fetch=fetch) {
@@ -126,7 +126,7 @@ export class TelegramAdapter implements ChannelAdapter {
     catch {return networkError();}
   }
   /** Strict acknowledgement for durable interactive dispatch. No automatic network retries. */
-  async sendInteractive(text:string,buttons:TelegramCallbackButton[][]):Promise<TelegramInteractiveResult> {
+  async sendInteractive(text:string,buttons?:TelegramCallbackButton[][]):Promise<TelegramInteractiveResult> {
     try {
       const response=await this.requestMessage(text,buttons);
       if(response.status>=300&&response.status<400)return {accepted:false,safeToRetry:false};
@@ -137,7 +137,9 @@ export class TelegramAdapter implements ChannelAdapter {
       const safeToRetry=response.status===429&&body?.ok===false&&body?.error_code===429;
       const seconds=body?.parameters?.retry_after;
       const retryAfterSeconds=typeof seconds==='number'&&Number.isSafeInteger(seconds)&&seconds>0?Math.min(seconds,86400):undefined;
-      return {accepted:false,safeToRetry,...(safeToRetry&&retryAfterSeconds!==undefined?{retryAfterSeconds}:{})};
+      // Explicit Telegram refusal (bad token, blocked bot, malformed text): certainly not delivered.
+      const rejected=!safeToRetry&&response.status>=400&&response.status<500&&body?.ok===false&&body?.error_code===response.status;
+      return {accepted:false,safeToRetry,...(safeToRetry&&retryAfterSeconds!==undefined?{retryAfterSeconds}:{}),...(rejected?{rejected}:{})};
     } catch {return {accepted:false,safeToRetry:false};}
   }
 }
