@@ -1,0 +1,30 @@
+# cloudflared ingress: only the WAHA paths the Worker calls. Anything else answers 404.
+# Placeholders are replaced by render-tunnel-config.sh.
+# cloudflared filters paths, not methods: the Worker key must be session-scoped (README.md).
+tunnel: __TUNNEL_ID__
+credentials-file: /etc/cloudflared/credentials.json
+ingress:
+  # Main instance
+  - hostname: __MAIN_HOSTNAME__
+    path: ^/api/(sendText|sendImage|sendList)$
+    service: http://waha:3000
+  - hostname: __MAIN_HOSTNAME__
+    path: ^/api/sessions/[A-Za-z0-9_-]+$
+    service: http://waha:3000
+  - hostname: __MAIN_HOSTNAME__
+    path: ^/api/[A-Za-z0-9_-]+/(groups(/count)?|lids/[^/]+|chats/overview|chats/[^/]+@c\.us/messages)$
+    service: http://waha:3000
+  - hostname: __MAIN_HOSTNAME__
+    path: ^/api/files/[A-Za-z0-9_-]+/[^./][^/]*$
+    service: http://waha:3000
+  # Bot instance (same list as docs/tenant-routing.md)
+  - hostname: __BOT_HOSTNAME__
+    path: ^/api/(sendText|sendImage|sendList)$
+    service: http://waha-bot:3000
+  - hostname: __BOT_HOSTNAME__
+    path: ^/api/[A-Za-z0-9_-]+/(lids/[^/]+|chats/overview|chats/[^/]+@c\.us/messages)$
+    service: http://waha-bot:3000
+  - hostname: __BOT_HOSTNAME__
+    path: ^/api/files/[A-Za-z0-9_-]+/[^./][^/]*$
+    service: http://waha-bot:3000
+  - service: http_status:404
