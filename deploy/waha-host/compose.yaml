@@ -1,0 +1,100 @@
+# WAHA (main and bot instances) and the outbound tunnel that exposes them.
+# No secret lives here: see README.md for the files expected in ${WAHA_CONFIG_DIR}.
+name: waha-host
+
+x-waha: &waha
+  # Same release as the one previously run in production (2026.10.1, NOWEB engine).
+  image: devlikeapro/waha:noweb-2026.10.1@sha256:0d64cce14a922f61bb9a620474086d1f5695f2522e7e1088704e6eca3a085d0c
+  restart: unless-stopped
+  user: "1000:1000"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # Measured peaks of the two instances: 606 MB and 570 MB.
+  mem_limit: 896m
+  memswap_limit: 896m
+  cpus: 1.0
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ping').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+
+x-waha-env: &waha-env
+  HOME: /tmp
+  WHATSAPP_DEFAULT_ENGINE: NOWEB
+  WAHA_PRINT_QR: "False"
+  WHATSAPP_SWAGGER_ENABLED: "false"
+  WAHA_API_KEY_EXCLUDE_PATH: ping
+  WAHA_LOG_FORMAT: JSON
+  WAHA_LOG_LEVEL: warn
+
+services:
+  # Named volumes start root-owned: hand their top directory to the WAHA user, then exit.
+  volume-owner:
+    <<: *waha
+    restart: "no"
+    user: "0:0"
+    cap_add: [CHOWN]
+    network_mode: none
+    entrypoint: ["chown", "1000:1000", "/data/main", "/data/bot"]
+    command: []
+    mem_limit: 64m
+    memswap_limit: 64m
+    healthcheck: {disable: true}
+    volumes: ["main-sessions:/data/main", "bot-sessions:/data/bot"]
+
+  waha:
+    <<: *waha
+    depends_on: {volume-owner: {condition: service_completed_successfully}}
+    env_file: ["${WAHA_CONFIG_DIR:-/etc/waha-host}/waha.env"]
+    environment: *waha-env
+    # Loopback only: local health checks, host monitoring and pairing through an SSH port forward.
+    ports: ["127.0.0.1:3000:3000"]
+    volumes: ["main-sessions:/app/.sessions"]
+    networks: [main]
+
+  waha-bot:
+    <<: *waha
+    depends_on: {volume-owner: {condition: service_completed_successfully}}
+    env_file: ["${WAHA_CONFIG_DIR:-/etc/waha-host}/waha-bot.env"]
+    environment: *waha-env
+    ports: ["127.0.0.1:3001:3000"]
+    volumes: ["bot-sessions:/app/.sessions"]
+    networks: [bot]
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "--config", "/etc/cloudflared/config.yml", "run"]
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+    volumes: ["${WAHA_CONFIG_DIR:-/etc/waha-host}/tunnel:/etc/cloudflared:ro"]
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [main, bot]
+    depends_on: [waha, waha-bot]
+
+networks:
+  main: {name: waha-main}
+  bot: {name: waha-bot}
+
+volumes:
+  main-sessions: {name: waha-main-sessions}
+  bot-sessions: {name: waha-bot-sessions}
