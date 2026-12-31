@@ -153,3 +153,85 @@ test('unresolved confirmed alerts are reported once, and again only if the repor
   assert.equal(ops.calls.length,2);
  }finally{close();}
 });
+
+const GROUP={severity:'critical',code:'ssh_login',summary:'Connexion SSH réussie.'};
+const events=(from:number,to:number)=>Array.from({length:to-from},(_,i)=>({dedup_key:'e'+(from+i),ref:'0000-0000-'+String(from+i).padStart(4,'0')}));
+const groupPost=async(env:Record<string,unknown>,list:unknown,http:typeof fetch,now=NOW,over:Record<string,unknown>={})=>{
+ const res=await handleOpsAlert(req('/v1/alerts','POST',{...GROUP,events:list,...over},{...asEli,'x-request-id':'group-'+now,'x-notify-receipt-mode':'confirmed-group-v1'}),env as never,http,now);
+ const body=await res.json() as Record<string,any>;
+ const states:Record<string,number>={};
+ for(const e of body.events??[])states[e.state]=(states[e.state]??0)+1;
+ return {status:res.status,body,states,mode:res.headers.get('x-notify-receipt-mode')};
+};
+const groupEnv=()=>tenantEnv({...OPS,NOTIFY_CONFIRMED_ALERT_CALLERS_JSON:'["eli"]'});
+const sentText=(call:{init?:RequestInit}|any)=>String(JSON.parse(String(call.init?.body??call.body)).text);
+test('group mode: one message per group, one receipt per event, unmasked references',async()=>{
+ const {env,close}=groupEnv();
+ try{
+  const {http,calls}=fakeHttp(ok);
+  const r=await groupPost(env,events(0,100),http);
+  assert.equal(r.status,200);assert.equal(r.mode,'confirmed-group-v1');assert.deepEqual(r.states,{sent:100});
+  assert.equal(calls.length,1);
+  const text=sentText(calls[0]);
+  assert.match(text,/100 événements/);assert.match(text,/0000-0000-0000/);assert.match(text,/0000-0000-0019/);
+  assert.doesNotMatch(text,/0000-0000-0020/);assert.match(text,/80 autres/);
+  // A replay with another composition never announces an event twice, even inside the interval.
+  assert.deepEqual((await groupPost(env,events(50,100),http,NOW+1000)).states,{sent:50});
+  assert.equal(calls.length,1);
+ }finally{close();}
+});
+test('group mode: the next group of the same code waits five minutes, another code does not',async()=>{
+ const {env,close}=groupEnv();
+ try{
+  const {http,calls}=fakeHttp(ok);
+  await groupPost(env,events(0,1),http);
+  const early=await groupPost(env,events(0,3),http,NOW+60_000);
+  assert.deepEqual(early.states,{sent:1,waiting:2});assert.equal(early.body.retry_after_s,240);
+  assert.equal(calls.length,1);
+  assert.deepEqual((await groupPost(env,[{dedup_key:'x',ref:'x'}],http,NOW+60_000,{code:'other'})).states,{sent:1});
+  const later=await groupPost(env,events(0,3),http,NOW+300_000);
+  assert.deepEqual(later.states,{sent:3});assert.equal(calls.length,3);
+  assert.match(sentText(calls[2]),/2 événements/);
+ }finally{close();}
+});
+test('group mode: certain refusals are retried, ambiguous results are not, and neither is announced as sent',async()=>{
+ const {env,close}=groupEnv();
+ try{
+  let answer=()=>Response.json({ok:false,error_code:429,parameters:{retry_after:60}},{status:429});
+  const {http,calls}=fakeHttp(()=>answer());
+  const refused=await groupPost(env,events(0,2),http);
+  assert.deepEqual(refused.states,{waiting:2});assert.equal(refused.body.retry_after_s,60);
+  assert.deepEqual((await groupPost(env,events(0,2),http,NOW+30_000)).states,{waiting:2});
+  assert.equal(calls.length,1);
+  answer=()=>new Response('{}',{status:200});
+  assert.deepEqual((await groupPost(env,events(0,2),http,NOW+60_000)).states,{unresolved:2});
+  answer=ok;
+  // The lost group is left to the unresolved report; new events still go out after the interval.
+  assert.deepEqual((await groupPost(env,events(0,3),http,NOW+360_000)).states,{unresolved:2,sent:1});
+  assert.equal(calls.length,3);
+  assert.equal(await reportUnresolvedAlerts(env as never,http,NOW+700_000),2);
+ }finally{close();}
+});
+test('group mode: concurrent claims send each event once; other identities conflict',async()=>{
+ const {env,close}=groupEnv();
+ try{
+  const {http,calls}=fakeHttp(ok);
+  await Promise.all([groupPost(env,events(0,5),http),groupPost(env,events(0,5),http)]);
+  assert.equal(calls.length,1);
+  await strictPost(env,{...alert,dedup_key:'single'},http,'other-request');
+  assert.deepEqual((await groupPost(env,[{dedup_key:'single',ref:'s'}],http,NOW+300_000,{code:alert.code,severity:alert.severity})).states,{conflict:1});
+  assert.equal(calls.length,2);
+ }finally{close();}
+});
+test('group mode refuses callers without opt-in and malformed groups',async()=>{
+ const {env,close}=groupEnv();
+ try{
+  const {http,calls}=fakeHttp(ok),e={dedup_key:'a',ref:'a'};
+  for(const bad of [[],undefined,[e,e],[{...e,ip:'x'}],[{...e,ref:'a b'}],[{ref:'a'}],events(0,101)])
+   assert.equal((await groupPost(env,bad,http)).status,400);
+  assert.equal((await groupPost(env,[e],http,NOW,{dedup_key:'a'})).status,400);
+  env.NOTIFY_CONFIRMED_ALERT_CALLERS_JSON='[]';
+  assert.equal((await groupPost(env,[e],http)).status,403);
+  assert.equal(calls.length,0);
+ }finally{close();}
+});

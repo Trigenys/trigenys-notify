@@ -36,6 +36,28 @@ export function parseAlert(value:unknown):{alert:AlertRequest}|{error:string} {
   return {alert:{severity:v.severity,code:v.code,summary:v.summary.trim(),dedup_key:v.dedup_key}};
 }
 
+export interface AlertEvent {dedup_key:string;ref:string;}
+const GROUP_REF=/^[A-Za-z0-9-]{1,40}$/;
+const GROUP_MAX=100;
+/** Same fields as a single alert, with 1 to 100 distinct events in place of the dedup key. */
+export function parseAlertGroup(value:unknown):{alert:AlertRequest;events:AlertEvent[]}|{error:string} {
+  const v=record(value);
+  if(!v)return {error:'body must be a JSON object'};
+  const {events,...rest}=v;
+  if('dedup_key' in rest)return {error:'unknown field: dedup_key'};
+  if(!Array.isArray(events)||!events.length||events.length>GROUP_MAX)return {error:'events is required (1-'+GROUP_MAX+' items)'};
+  const list:AlertEvent[]=[];
+  for(const item of events){
+    const e=record(item);
+    if(!e||Object.keys(e).length!==2||typeof e.dedup_key!=='string'||!KEY.test(e.dedup_key)||typeof e.ref!=='string'||!GROUP_REF.test(e.ref))
+      return {error:'each event needs only dedup_key (1-160 chars [A-Za-z0-9_.:@-]) and ref (1-40 chars [A-Za-z0-9-])'};
+    list.push({dedup_key:e.dedup_key,ref:e.ref});
+  }
+  if(new Set(list.map(e=>e.dedup_key)).size!==list.length)return {error:'duplicate dedup_key in events'};
+  const parsed=parseAlert({...rest,dedup_key:list[0]!.dedup_key});
+  return 'error' in parsed?parsed:{alert:parsed.alert,events:list};
+}
+
 /** Masks any phone-like digit run so a careless caller cannot push a full number to the ops chat. */
 export function redact(text:string):string {
   return text.replace(/\+?\d[\d ]{6,}\d/g,m=>{const d=m.replace(/\D/g,'');return d.length<8?m:'••'+d.slice(-2);});
@@ -60,11 +82,12 @@ export async function handleOpsAlert(request:Request,env:OpsAlertsEnv,http:typeo
   if(!caller)return fail(401,'unauthorized','a valid caller bearer token is required');
   const requestId=request.headers.get('x-request-id');
   if(!requestId||!REQUEST_ID.test(requestId))return fail(400,'invalid_request','X-Request-Id header is required (1-128 visible ASCII chars)');
-  const raw=await readBody(request,4096);
-  if(raw===null)return fail(413,'body_too_large','body exceeds 4 KiB');
+  const mode=request.headers.get('x-notify-receipt-mode'),grouped=mode==='confirmed-group-v1';
+  const raw=await readBody(request,grouped?32768:4096);
+  if(raw===null)return fail(413,'body_too_large','body exceeds '+(grouped?32:4)+' KiB');
   let data:unknown;
   try{data=JSON.parse(raw);}catch{return fail(400,'invalid_json','body must be JSON');}
-  const parsed=parseAlert(data);
+  const parsed:{alert:AlertRequest;events?:AlertEvent[]}|{error:string}=grouped?parseAlertGroup(data):parseAlert(data);
   if('error' in parsed)return fail(400,'invalid_request',parsed.error);
   const a=parsed.alert,window=windowMs(env);
   let telegram:TelegramAdapter;
@@ -73,12 +96,12 @@ export async function handleOpsAlert(request:Request,env:OpsAlertsEnv,http:typeo
     console.warn('notify.ops_alert_unconfigured',caller.name,a.code);
     return fail(503,'alert_channel_unavailable','the ops alert channel is not configured',{'retry-after':'300'});
   }
-  const mode=request.headers.get('x-notify-receipt-mode');
   if(mode!==null){
-    if(mode!=='confirmed-v1')return fail(400,'invalid_request','unsupported receipt mode');
+    if(mode!=='confirmed-v1'&&!grouped)return fail(400,'invalid_request','unsupported receipt mode');
     let callers:unknown;
     try{callers=JSON.parse(env.NOTIFY_CONFIRMED_ALERT_CALLERS_JSON??'[]');}catch{return fail(503,'alert_channel_unavailable','confirmed alerts not configured');}
     if(!Array.isArray(callers)||!callers.includes(caller.name))return fail(403,'forbidden','confirmed receipt mode not enabled');
+    if(parsed.events)return confirmedGroup(db,caller.name,a,parsed.events,telegram,now);
     return confirmedAlert(db,caller.name,requestId,a,telegram,now);
   }
   const prior=await db.prepare('SELECT request_id,last_sent_ms FROM notify_ops_alerts WHERE caller=?1 AND dedup_key=?2')
@@ -139,6 +162,68 @@ async function confirmedAlert(db:NonNullable<OpsAlertsEnv['NOTIFY_DB']>,caller:s
     if(saved?.state==='sent')return sent();
     return unavailable();
   }catch{return unavailable();}
+}
+
+/** Minimum time between two group messages of the same caller and code. */
+const GROUP_INTERVAL_MS=5*60000;
+const GROUP_REFS=20;
+type GroupState='sent'|'waiting'|'unresolved'|'conflict';
+
+/**
+ * One Telegram message for many events, one durable receipt per event. Shares the ledger of the single mode,
+ * where a group event is its own request ID. The caller may regroup events freely between retries.
+ */
+async function confirmedGroup(db:NonNullable<OpsAlertsEnv['NOTIFY_DB']>,caller:string,a:AlertRequest,events:AlertEvent[],telegram:TelegramAdapter,now:number):Promise<Response>{
+  const states=new Map<string,GroupState>();
+  let retryAt=0;
+  const answer=()=>json(200,{events:events.map(e=>({dedup_key:e.dedup_key,state:states.get(e.dedup_key)??'unresolved'})),
+    ...(retryAt>now?{retry_after_s:Math.ceil((retryAt-now)/1000)}:{})},{'x-notify-receipt-mode':'confirmed-group-v1'});
+  try{
+    const prior=(await db.prepare(`SELECT dedup_key,request_id,code,severity,state,next_attempt_ms FROM notify_confirmed_ops_alerts
+      WHERE caller=?1 AND dedup_key IN (SELECT value FROM json_each(?2))`).bind(caller,JSON.stringify(events.map(e=>e.dedup_key)))
+      .all<{dedup_key:string;request_id:string;code:string;severity:string;state:string;next_attempt_ms:number}>()).results??[];
+    for(const p of prior){
+      if(p.request_id!==p.dedup_key||p.code!==a.code||p.severity!==a.severity)states.set(p.dedup_key,'conflict');
+      else if(p.state==='sent')states.set(p.dedup_key,'sent');
+      else if(p.state!=='retryable')states.set(p.dedup_key,'unresolved');
+      else if(p.next_attempt_ms>now){states.set(p.dedup_key,'waiting');retryAt=Math.max(retryAt,p.next_attempt_ms);}
+    }
+    const due=events.filter(e=>!states.has(e.dedup_key));
+    if(!due.length)return answer();
+    // shortcut: two concurrent groups with different events can both pass this check; the cost is one extra message.
+    const last=await db.prepare(`SELECT MAX(updated_ms) AS at FROM notify_confirmed_ops_alerts
+      WHERE caller=?1 AND code=?2 AND state<>'retryable'`).bind(caller,a.code).first<{at:number|null}>();
+    if(last?.at!=null&&now-last.at<GROUP_INTERVAL_MS){
+      for(const e of due)states.set(e.dedup_key,'waiting');
+      retryAt=Math.max(retryAt,last.at+GROUP_INTERVAL_MS);
+      return answer();
+    }
+    const claimed=new Set(((await db.prepare(`INSERT INTO notify_confirmed_ops_alerts(caller,dedup_key,request_id,code,severity,state,attempts,updated_ms,next_attempt_ms)
+      SELECT ?1,value,value,?3,?4,'pending',1,?5,0 FROM json_each(?2) WHERE true
+      ON CONFLICT(caller,dedup_key) DO UPDATE SET state='pending',attempts=notify_confirmed_ops_alerts.attempts+1,updated_ms=excluded.updated_ms
+      WHERE notify_confirmed_ops_alerts.request_id=excluded.request_id AND notify_confirmed_ops_alerts.code=excluded.code
+        AND notify_confirmed_ops_alerts.severity=excluded.severity AND notify_confirmed_ops_alerts.state='retryable'
+        AND notify_confirmed_ops_alerts.next_attempt_ms<=excluded.updated_ms
+      RETURNING dedup_key`).bind(caller,JSON.stringify(due.map(e=>e.dedup_key)),a.code,a.severity,now).all<{dedup_key:string}>()).results??[]).map(r=>r.dedup_key));
+    const batch=due.filter(e=>claimed.has(e.dedup_key));
+    if(!batch.length)return answer();
+    const more=batch.length-GROUP_REFS;
+    const text=renderStaffMessage({project:caller,eventId:'ops-alert-group-'+batch[0]!.dedup_key,priority:a.severity==='critical'?'critical':'high',
+      title:(a.severity==='critical'?'🔴 ':'🟠 ')+caller+' · '+a.code,
+      body:redact(a.summary)+'\n'+(batch.length>1?batch.length+' événements. Références :':'Référence :')+'\n'+
+        redact(batch.slice(0,GROUP_REFS).map(e=>e.ref).join('\n'))+(more>0?'\n… et '+more+' autres':'')});
+    const result=await telegram.sendInteractive(text);
+    const undelivered=!result.accepted&&(result.safeToRetry||result.rejected===true);
+    const state=result.accepted?'sent':undelivered?'retryable':'uncertain';
+    const next=result.accepted?now:now+Math.max(result.safeToRetry?60:300,result.retryAfterSeconds??0)*1000;
+    const saved=(await db.prepare(`UPDATE notify_confirmed_ops_alerts SET state=?1,updated_ms=?2,next_attempt_ms=?3
+      WHERE caller=?4 AND dedup_key IN (SELECT value FROM json_each(?5)) AND state='pending' AND updated_ms=?2 RETURNING dedup_key`)
+      .bind(state,now,next,caller,JSON.stringify([...claimed])).all<{dedup_key:string}>()).results??[];
+    if(state!=='uncertain')for(const r of saved)states.set(r.dedup_key,state==='sent'?'sent':'waiting');
+    if(state==='retryable')retryAt=Math.max(retryAt,next);
+    console.info('notify.ops_alert_group',{caller,code:a.code,count:batch.length,state});
+    return answer();
+  }catch{return fail(503,'alert_receipt_unresolved','confirmed delivery not available',{'retry-after':'60'});}
 }
 
 /** Pending longer than this means the sender was interrupted between claim and result. */

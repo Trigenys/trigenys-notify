@@ -83,6 +83,16 @@ Errors: `{"error":{"code","message"}}`.
     stored. Receipts retained 30 days, not an exactly-once or inbox-read guarantee.
     Existing callers without the header retain their legacy behavior. Rollback:
     disable confirmed callers/consumers first and preserve the separate ledger.
+  - Grouped receipts: header `X-Notify-Receipt-Mode: confirmed-group-v1`, same caller
+    opt-in and ledger. The body replaces `dedup_key` with `events`, 1 to 100
+    distinct `{dedup_key, ref}` (32 KiB at most); all share severity, code and summary.
+    One Telegram message gives the count and the first 20 references. The answer is
+    200 with the state of **each event**: `sent` (durable receipt), `waiting` (certainly
+    not delivered, retry after `retry_after_s`), `unresolved` (outcome unknown, never
+    resent, reported to the operator) or `conflict`. Acknowledge only `sent` events.
+    Events already sent are left out of the message, so a retry may regroup them freely.
+    Two messages of the same caller and code are at least 5 minutes apart. Two concurrent
+    calls with different events may both pass that check: keep one consumer per caller.
 
 
 ### Provider webhooks
