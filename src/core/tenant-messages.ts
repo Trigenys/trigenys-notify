@@ -11,7 +11,7 @@ import {
   E164,PRODUCT,authenticateCaller,contactHash,enabled,fail,json,maskPhone,readBody,record,
   sha256Hex,type Caller,type TenantPlatformEnv
 } from './tenant-common.js';
-import {canonical,getTenant,productSettings,getProduct,type TenantRow} from './tenant-registry.js';
+import {canonical,getTenant,productSettings,getProduct,tenantForContact,type TenantRow} from './tenant-registry.js';
 import {
   UTILITY_TEMPLATES,isTemplateName,renderTemplate,templateValues,type TemplateName
 } from './tenant-templates.js';
@@ -34,6 +34,8 @@ export interface SendRequest {
   template?:{name:TemplateName;params:Record<string,unknown>};
   /** Interactive list; `text` is its body. Absent = historical request. */
   list?:TenantList;
+  /** Optional fail-closed routing precondition for proactive messages. */
+  require_contact_channel?:'waha'|'meta_cloud';
 }
 export interface TenantList {title:string;button:string;description?:string;sections:{title:string;rows:{id:string;title:string;description?:string}[]}[]}
 export interface SendOutcome {status:number;body:Record<string,unknown>}
@@ -78,13 +80,17 @@ function parseList(value:unknown):TenantList|string {
 export function parseSendRequest(value:unknown):{request:SendRequest}|{error:string} {
   const v=record(value);
   if(!v)return {error:'body must be a JSON object'};
-  const allowed=new Set(['tenant_id','to','idempotency_key','text','media','template','list']);
+  const allowed=new Set(['tenant_id','to','idempotency_key','text','media','template','list','require_contact_channel']);
   const extra=Object.keys(v).find(k=>!allowed.has(k));
   if(extra)return {error:`unknown field ${extra}`};
   if(typeof v.tenant_id!=='string'||!v.tenant_id)return {error:'tenant_id is required'};
   if(typeof v.to!=='string'||!E164.test(v.to))return {error:'to must be an E.164 number'};
   if(typeof v.idempotency_key!=='string'||!KEY.test(v.idempotency_key))return {error:'idempotency_key is required (1-160 chars [A-Za-z0-9_.:@-])'};
   const out:SendRequest={tenant_id:v.tenant_id,to:v.to,idempotency_key:v.idempotency_key};
+  if(v.require_contact_channel!==undefined){
+    if(v.require_contact_channel!=='waha'&&v.require_contact_channel!=='meta_cloud')return {error:'require_contact_channel must be waha or meta_cloud'};
+    out.require_contact_channel=v.require_contact_channel;
+  }
   if(v.text!==undefined){
     if(typeof v.text!=='string'||!v.text.trim()||v.text.length>3000)return {error:'text must be 1-3000 characters'};
     out.text=v.text;
@@ -282,7 +288,17 @@ export async function sendTenantMessage(env:TenantMessagesEnv,req:SendRequest,ca
   if('conflict' in claim)return claim.conflict;
   let sent:Sent;
   try{
-    sent=tenant.channel==='meta_cloud'?await sendMeta(env,db,tenant,req,http,now):await sendWaha(env,db,tenant,req,http,now);
+    // Reuse the authoritative contact registry immediately before provider dispatch.
+    // Ordinary replies and existing scheduler calls retain their historical contract.
+    const attached=req.require_contact_channel===undefined?tenant:
+      await tenantForContact(db,env,tenant.product,req.to);
+    if(req.require_contact_channel!==undefined&&(!attached||attached.tenant_id!==req.tenant_id||
+        attached.channel!==req.require_contact_channel||tenant.channel!==req.require_contact_channel)){
+      sent=failed('rejected',409,'contact_route_changed','the recipient is not attached to this tenant and channel');
+    }else{
+      const current=attached??tenant;
+      sent=current.channel==='meta_cloud'?await sendMeta(env,db,current,req,http,now):await sendWaha(env,db,current,req,http,now);
+    }
   }catch(error){
     sent=error instanceof Error&&error.message==='CONTACT_HASH_KEY_NOT_CONFIGURED'
       ?failed('retry',503,'channel_not_configured','NOTIFY_CONTACT_HASH_KEY is not configured',300)

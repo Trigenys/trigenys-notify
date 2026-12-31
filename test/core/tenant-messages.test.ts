@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {handleTenantMessages} from '../../src/core/tenant-messages.js';
 import {handleMetaWebhook} from '../../src/core/tenant-inbound.js';
-import {META_PHONE_ID,NOW,OWNER,asEli,fakeHttp,req,seed,tenantEnv} from '../support/tenant-fixture.js';
+import {META_PHONE_ID,NOW,OWNER,asEli,fakeHttp,req,seed,tenantEnv,registry} from '../support/tenant-fixture.js';
 
 const send=async(env:Record<string,unknown>,body:unknown,http:typeof fetch,now=NOW,headers:Record<string,string>=asEli)=>{
   const res=await handleTenantMessages(req('/v1/messages','POST',body,headers),env as never,http,now);
@@ -167,5 +167,32 @@ test('flat rows (Eli shape): one section, emoji titles counted by character, opt
       {rowId:'nav:main:sale:a1b2c3',title,description:null},{rowId:'nav:main:stock:a1b2c3',title:'2. 📦 Stock',description:null}]}]);
     await send(env,{tenant_id:'acct-1',to:OWNER,idempotency_key:'flat-2',text:'1. Vente',list:{...list,description:'Que voulez-vous faire ?'}},http);
     assert.equal(JSON.parse(String(calls[1].init!.body)).message.description,'Que voulez-vous faire ?');
+  }finally{close();}
+});
+
+test('proactive delivery requires current tenant contact and expected channel',async()=>{
+  const {env,close}=tenantEnv();
+  try{
+    await seed(env);
+    const {http,calls}=fakeHttp(()=>Response.json({id:'guarded'}));
+    const base={tenant_id:'acct-1',to:OWNER,idempotency_key:'proactive-1',text:'Stock bas',require_contact_channel:'waha'};
+    const first=await send(env,base,http);
+    assert.equal(first.status,202);
+    await registry(env,'/v1/tenants/acct-1/contacts','POST',{phone:OWNER,action:'detach'});
+    const detached=await send(env,{...base,idempotency_key:'proactive-2'},http);
+    assert.equal(detached.status,409);
+    assert.equal(detached.body.error.code,'contact_route_changed');
+    assert.equal(calls.length,1);
+    await registry(env,'/v1/tenants/acct-1/contacts','POST',{phone:OWNER,action:'attach'});
+    const changed=await send(env,{...base,idempotency_key:'proactive-3',require_contact_channel:'meta_cloud'},http);
+    assert.equal(changed.status,409);
+    assert.equal(calls.length,1);
+    const invalid=await send(env,{...base,idempotency_key:'proactive-4',require_contact_channel:true},http);
+    assert.equal(invalid.status,400);
+    assert.equal(calls.length,1);
+    const replay=await send(env,base,http);
+    assert.equal(replay.status,200);
+    assert.equal(replay.body.duplicate,true);
+    assert.equal(calls.length,1);
   }finally{close();}
 });
